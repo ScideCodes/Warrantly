@@ -120,7 +120,7 @@ export default function DocumentViewer() {
         )}
         <View style={[styles.actionRow, stackActions && styles.stacked]}>
           <Button title={t('detail.save')} icon="download-outline" onPress={save} disabled={busy} busy={status.kind === 'saving'} style={!stackActions && styles.action} />
-          <Button kind="glass" title={t('viewer.shareShort')} icon="share-social-outline" onPress={share} disabled={busy} busy={status.kind === 'sharing'} style={!stackActions && styles.action} />
+          <Button kind="secondary" title={t('viewer.shareShort')} icon="share-social-outline" onPress={share} disabled={busy} busy={status.kind === 'sharing'} style={!stackActions && styles.action} />
         </View>
       </View>
       <NavBar title={title || t('viewer.title')} />

@@ -47,7 +47,7 @@ export default function BackupStatus() {
     {readError ? (
       <View style={styles.card}>
         <Text style={styles.detail}>{t('health.readFailed')}</Text>
-        <Button kind="glass" title={t('home.retry')} onPress={reload} />
+        <Button kind="secondary" title={t('home.retry')} onPress={reload} />
       </View>
     ) : (
       <BackupStatusSkeleton />

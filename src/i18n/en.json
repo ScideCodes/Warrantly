@@ -35,8 +35,8 @@
     "empty_active": "Nothing is covered right now",
     "title": "Warranties",
     "filter": "Filter",
-    "sectionSoon": "Expiring soon ({{count}})",
-    "sectionCovered": "Covered ({{count}})",
+    "sectionSoon": "Ending soon",
+    "sectionCovered": "Covered",
     "sectionHidden": "Hidden items ({{count}})",
     "sectionExpired": "Expired ({{count}})",
     "showHidden": "Show hidden items ({{count}})",
@@ -67,7 +67,11 @@
     "sort_price": "Price, highest first",
     "sort_name": "Name A–Z",
     "sectionPinned": "Pinned ({{count}})",
-    "sectionArchived": "Archived ({{count}})"
+    "sectionArchived": "Archived ({{count}})",
+    "heading": "Your tickets",
+    "underWarranty": "{{total}} under warranty",
+    "chipAll": "All {{count}}",
+    "chipSoon": "Ending soon {{count}}"
   },
   "warranty": {
     "unknownProduct": "Product not found",
@@ -100,6 +104,11 @@
     "website": "Website",
     "needsInput": "Some details are missing. You can fill them in soon.",
     "endsOn": "Ends {{date}}",
+    "timeLeft": "Time left",
+    "stubDays_one": "day",
+    "stubDays_other": "days",
+    "stubAgo_one": "day ago",
+    "stubAgo_other": "days ago",
     "endedOn": "Ended {{date}}"
   },
   "attention": {
@@ -119,8 +128,8 @@
     "emptyDismissed": "No dismissed items"
   },
   "form": {
-    "titleAdd": "Add warranty",
-    "titleEdit": "Edit warranty",
+    "titleAdd": "New ticket",
+    "titleEdit": "Edit ticket",
     "product": "Product",
     "store": "Store",
     "purchaseDate": "Purchase date",
@@ -135,7 +144,7 @@
     "website": "Store website",
     "notes": "Notes",
     "remember": "Remember this length for {{store}}",
-    "save": "Save warranty",
+    "save": "Save ticket",
     "saveFailed": "Couldn't save the warranty. Your details are still here; try again. ({{detail}})",
     "loading": "Loading the warranty…",
     "missingTitle": "This warranty is no longer here",
@@ -176,7 +185,13 @@
     "groupProduct": "What you bought",
     "groupWarranty": "Warranty",
     "custom": "Custom",
-    "customMonths": "Custom length in months"
+    "customMonths": "Custom length in months",
+    "newLead": "Scan a receipt and we make a ticket for you.",
+    "scanBig": "Scan the receipt",
+    "scanBigHint": "Reads the receipt on your phone",
+    "fromEmail": "From an email",
+    "fromFile": "From a file",
+    "typeIt": "Type it in"
   },
   "detail": {
     "edit": "Edit",
@@ -232,7 +247,10 @@
     "shareRecord": "Share warranty details (file)",
     "saveCopy": "Save a copy",
     "pin": "Pin to top",
-    "unpin": "Unpin"
+    "unpin": "Unpin",
+    "ticket": "Ticket",
+    "originalReceipt": "Original receipt",
+    "editTicket": "Edit ticket"
   },
   "reminder": {
     "channel": "Warranty reminders",
@@ -299,7 +317,6 @@
     "lang_hu": "Magyar",
     "theme": "Appearance",
     "theme_system": "Auto",
-    "glass": "Glass look",
     "theme_light": "Light",
     "theme_dark": "Dark",
     "rate": "Rate Warrantly",
@@ -658,7 +675,9 @@
     "close": "Close"
   },
   "nav": {
-    "back": "Back"
+    "back": "Back",
+    "tickets": "Tickets",
+    "scan": "Scan"
   },
   "dialog": {
     "ok": "OK"
@@ -1065,13 +1084,19 @@
     "save": "Add anyway"
   },
   "counter": {
-    "title": "Counter mode",
+    "title": "Proof of purchase",
     "open": "Show at the counter",
     "bought": "Bought {{date}}",
     "details": "Details",
     "receipt": "Receipt",
     "noReceipt": "No receipt attached yet.",
-    "failed": "Couldn't open this warranty."
+    "failed": "Couldn't open this warranty.",
+    "boughtAt": "Bought at {{store}}",
+    "validUntil": "Valid until",
+    "pricePaid": "Price paid",
+    "showReceipt": "Show receipt",
+    "inWarranty": "In warranty · {{left}}",
+    "expired": "Warranty ended"
   },
   "sticker": {
     "scan": "Scan sticker",
@@ -1097,5 +1122,24 @@
     "standard": "Standard",
     "store": "Store",
     "extended": "Extended"
+  },
+  "rebuild": {
+    "button": "Smart rebuild",
+    "working": "Reading…",
+    "title": "Suggested changes",
+    "keep": "Keep changes",
+    "revert": "Revert",
+    "empty": "empty",
+    "notReady": "The phone's AI isn't ready yet. Connect to Wi-Fi and try again in a few minutes.",
+    "nothing": "Nothing to change.",
+    "failed": "Smart rebuild failed: {{detail}}",
+    "field_product": "Product",
+    "field_store": "Store",
+    "field_date": "Purchase date",
+    "field_months": "Warranty (months)",
+    "field_order": "Order number",
+    "field_serial": "Serial number",
+    "field_price": "Price",
+    "field_category": "Category"
   }
 }

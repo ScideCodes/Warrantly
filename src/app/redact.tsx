@@ -88,9 +88,9 @@ export default function Redact() {
   return <Page title={t(output ? 'redact.previewTitle' : 'redact.title')} lead={t(output ? 'redact.previewHint' : 'redact.hint')} scrollEnabled={!marking}
     footer={page ? <Button title={t(output ? 'redact.share' : 'redact.preview')} onPress={() => void (output ? share() : preview())} busy={busy} disabled={busy || (output ? !confirmed || visited.size !== pages.length : !Object.values(masks).some(m => m.length))} /> : undefined}>
     {!page && !error && <ActivityIndicator color={colors.ink2} />}
-    {error && <><Text style={styles.error}>{error}</Text>{!page && error !== t('redact.pageLimit') && <Button kind="glass" title={t('home.retry')} onPress={() => { setError(null); setAttempt(a => a + 1); }} />}</>}
+    {error && <><Text style={styles.error}>{error}</Text>{!page && error !== t('redact.pageLimit') && <Button kind="secondary" title={t('home.retry')} onPress={() => { setError(null); setAttempt(a => a + 1); }} />}</>}
     {page && <>
-      <View style={styles.pager}><Button kind="glass" title={t('redact.previous')} disabled={index === 0 || busy} onPress={() => move(index - 1)} /><Text style={styles.count}>{index + 1} / {pages.length}</Text><Button kind="glass" title={t('redact.next')} disabled={index === pages.length - 1 || busy} onPress={() => move(index + 1)} /></View>
+      <View style={styles.pager}><Button kind="secondary" title={t('redact.previous')} disabled={index === 0 || busy} onPress={() => move(index - 1)} /><Text style={styles.count}>{index + 1} / {pages.length}</Text><Button kind="secondary" title={t('redact.next')} disabled={index === pages.length - 1 || busy} onPress={() => move(index + 1)} /></View>
       {!output && <Group style={styles.toggle}><Text style={styles.flex}>{t('redact.draw')}</Text><Switch value={marking} onValueChange={setMarking} disabled={busy} accessibilityLabel={t('redact.draw')} /></Group>}
       <View style={[styles.canvas, { width: displayWidth, height: displayHeight }]} accessibilityLabel={t('redact.page', { n: index + 1 })}
         onStartShouldSetResponder={() => marking && !busy && !output}
@@ -105,12 +105,12 @@ export default function Redact() {
       {output ? <>
         <Text style={styles.hint}>{t('redact.originalSafe')}</Text>
         <Group style={styles.toggle}><Text style={styles.flex}>{t('redact.confirm')}</Text><Switch value={confirmed} onValueChange={setConfirmed} disabled={busy || visited.size !== pages.length} accessibilityLabel={t('redact.confirm')} /></Group>
-        <Button kind="glass" title={t('redact.edit')} disabled={busy} onPress={() => { setOutput(null); setPages(originalPages); setIndex(0); setConfirmed(false); }} />
+        <Button kind="secondary" title={t('redact.edit')} disabled={busy} onPress={() => { setOutput(null); setPages(originalPages); setIndex(0); setConfirmed(false); }} />
       </> : <>
-        <Button kind="glass" title={t('redact.undo')} disabled={busy || !(masks[index]?.length)} onPress={() => setMasks(s => ({ ...s, [index]: s[index].slice(0, -1) }))} />
+        <Button kind="secondary" title={t('redact.undo')} disabled={busy || !(masks[index]?.length)} onPress={() => setMasks(s => ({ ...s, [index]: s[index].slice(0, -1) }))} />
         <Text style={styles.hint}>{t('redact.precise')}</Text>
         <View style={styles.coordinates}>{position.map((value, i) => <View key={i} style={styles.coordinate}><Text style={styles.label}>{t(`redact.coord${i}`)}</Text><Input style={styles.coordInput} keyboardType="decimal-pad" accessibilityLabel={t(`redact.coord${i}`)} value={value} onChangeText={v => setPosition(p => p.map((x, j) => j === i ? v : x))} editable={!busy} /></View>)}</View>
-        <Button kind="glass" title={t('redact.addArea')} disabled={busy} onPress={() => {
+        <Button kind="secondary" title={t('redact.addArea')} disabled={busy} onPress={() => {
           const [x, y, w, h] = position.map(v => Number(v.replace(',', '.')) / 100);
           if ([x, y, w, h].every(Number.isFinite) && x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= 1 && y + h <= 1) add({ x, y, width: w, height: h });
           else setError(t('redact.invalidArea'));

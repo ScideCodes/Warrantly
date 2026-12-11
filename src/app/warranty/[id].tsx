@@ -10,11 +10,14 @@ import { mailUrl, telUrl, webUrl } from '@/safeLinks';
 import { ActivityIndicator, Animated, FlatList, Image, Linking, Platform, StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { Field, Section } from '@/components/Section';
-import { Sheet, SheetFrame, type SheetSection } from '@/components/Sheet';
-import { agoLabel, CATEGORY_TILE, daysLabel, displayName, formatDate, formatMoney, lengthLabel, WarrantyRow } from '@/components/WarrantyRow';
+import { Sheet, SheetBody, SheetFrame, type SheetSection } from '@/components/Sheet';
+import { rebuild, rebuildPrompt, type Change, type Rebuild } from '@/smartRebuild';
+import { askNano } from '@/ocr';
+import { agoLabel, CATEGORY_TILE, daysLabel, displayName, formatDate, formatMoney, lengthLabel, urgencyColor, WarrantyRow } from '@/components/WarrantyRow';
+import { Barcode, TearLine } from '@/components/Ticket';
 import { getDb } from '@/db/client';
 import {
-  addAttachment, addHistory, DOC_LABELS, setAttachmentLabel, setPhoto, deleteHistory, getWarranty, ignoreWarranty, listAttachments, listHistory, listWarranties, otherCovers,
+  addAttachment, addHistory, DOC_LABELS, setAttachmentLabel, setPhoto, deleteHistory, getWarranty, ignoreWarranty, listAttachments, listHistory, listWarranties, otherCovers, updateWarranty,
   type Attachment, type DocLabel, type HistoryEntry, type Warranty,
 } from '@/db/repo.ts';
 import {
@@ -25,7 +28,7 @@ import {
 import { useDatePicker } from '@/components/DatePicker';
 import { DocThumb } from '@/components/DocThumb';
 import { completeness, type Issue } from '@/completeness';
-import { daysUntil, productIcon, returnDeadline, todayYmd, urgency } from '@/warranty';
+import { daysUntil, productIcon, returnDeadline, todayYmd } from '@/warranty';
 import { setBundleLead } from '@/settings';
 import { WarrantyDetailSkeleton } from '@/components/Skeleton';
 import { saveKnownText } from '@/docIndex';
@@ -33,7 +36,7 @@ import { recordWarranty } from '@/recentStore';
 import { purgeBefore, showUndo } from '@/undo';
 import { shareWarranties } from '@/dataTools';
 import { openViewer } from '@/docOpen';
-import { deleteDocuments, documentExists, importDocument, openDocument, pickPhoto, saveDocument, scanDocument } from '@/documents';
+import { deleteDocuments, documentExists, importDocument, openDocument, pickPhoto, readImportDocument, saveDocument, scanDocument } from '@/documents';
 import { DocumentDraft } from '@/documentDraft';
 import { useProductPhoto } from '@/components/useProductPhoto';
 import { rescheduleReminders, sendTestReminder } from '@/reminders';
@@ -41,8 +44,8 @@ import { Page } from '@/components/Page';
 import * as Print from 'expo-print';
 import { stickerHtml } from '@/sticker';
 import { showAlert } from '@/components/Dialog';
-import { Button, GlassButton, Input, reduceMotion, Row, TILE } from '@/components/ui';
-import { colors, pairWidth, RADIUS, ROW_X, TONE, TYPE, themed, useRoom } from '@/theme';
+import { Button, RoundButton, Input, reduceMotion, Row, TILE } from '@/components/ui';
+import { colors, pairWidth, RADIUS, ROW_X, TYPE, themed, useRoom } from '@/theme';
 
 type SheetKind = null | 'more' | 'add' | 'collections' | 'bundle' | { doc: Attachment } | { label: Attachment } | { claim: Claim };
 
@@ -110,6 +113,8 @@ export default function WarrantyDetail() {
   const mounted = useRef(false);
   const draft = useRef(new DocumentDraft(deleteDocuments));
   const [documentBusy, setDocumentBusy] = useState<number | 'attach' | 'share' | null>(null);
+  const [rebuilding, setRebuilding] = useState(false);
+  const [proposal, setProposal] = useState<Rebuild | null>(null);
   useEffect(() => {
     mounted.current = true;
     const current = new DocumentDraft(deleteDocuments);
@@ -160,7 +165,7 @@ export default function WarrantyDetail() {
           <View style={{ gap: 16 }}>
             <Text style={{ ...TYPE.body, color: colors.ink2 }}>{t(loadError ? 'form.loadFailedBody' : 'form.missingBody', { detail: loadError })}</Text>
             {loadError && <Button title={t('home.retry')} onPress={() => { setLoading(true); setLoadAttempt((n) => n + 1); }} />}
-            <Button title={t('form.backToList')} kind="glass" onPress={() => router.dismissTo('/')} />
+            <Button title={t('form.backToList')} kind="secondary" onPress={() => router.dismissTo('/')} />
           </View>
         )}
       </Page>
@@ -168,7 +173,6 @@ export default function WarrantyDetail() {
 
   const today = todayYmd();
   const days = daysUntil(w.end_date, today);
-  const tone = TONE[urgency(days)];
   const date = (ymd: string) => formatDate(ymd, i18n.language);
   const suggested = (value: string, isSuggested: number) => (isSuggested ? t('warranty.suggested', { value }) : value);
   const product = displayName(t, w);
@@ -189,6 +193,43 @@ export default function WarrantyDetail() {
     await setAttachmentLabel(db, d.id, label);
     setDocs(await listAttachments(db, w!.id));
   }
+  // The phone's AI reads the receipt and the saved fields again; nothing is saved until "Keep changes".
+  async function smartRebuild() {
+    setRebuilding(true);
+    try {
+      const d = docs.find((x) => x.label === 'receipt') ?? docs[0];
+      // No readable document: the saved fields alone can still be tidied.
+      const receipt = d && documentExists(d.local_path) ? await readImportDocument(d.local_path, () => !mounted.current).catch(() => '') : '';
+      const answer = await askNano(rebuildPrompt(w!, receipt));
+      if (!mounted.current) return;
+      if (!answer) return showAlert(t('rebuild.notReady'));
+      const result = rebuild(w!, answer, receipt, todayYmd());
+      if (!result.changes.length) return showAlert(t('rebuild.nothing'));
+      setProposal(result);
+    } catch (e) {
+      if (mounted.current) showAlert(t('rebuild.failed', { detail: e instanceof Error ? e.message : String(e) }));
+    } finally {
+      if (mounted.current) setRebuilding(false);
+    }
+  }
+  async function keepRebuild() {
+    const next = proposal!;
+    setProposal(null);
+    try {
+      const db = await getDb();
+      await updateWarranty(db, w!.id, next.input);
+      void rescheduleReminders(db).catch(() => {});
+      await reloadExtras();
+    } catch (e) {
+      showAlert(t('rebuild.failed', { detail: e instanceof Error ? e.message : String(e) }));
+    }
+  }
+  const shownValue = (c: Change, value: string) => {
+    if (!value) return t('rebuild.empty');
+    if (c.field === 'date') return date(value);
+    if (c.field === 'category') return t(`category.${value}`);
+    return value;
+  };
   async function reloadExtras() {
     const db = await getDb();
     const n = w!.id;
@@ -525,41 +566,63 @@ export default function WarrantyDetail() {
   return (
     <>
       <Page
-        title={w.product_name ?? product}
-        trailing={
-          <>
-            <GlassButton icon="create-outline" label={t('detail.edit')} onPress={() => router.push({ pathname: '/warranty/edit', params: { id: String(w.id) } })} />
-            <GlassButton icon="ellipsis-horizontal" label={t('detail.more')} onPress={() => setSheet('more')} />
-          </>
-        }
+        title={t('detail.ticket')}
+        compact
+        trailing={<RoundButton icon="ellipsis-horizontal" label={t('detail.more')} onPress={() => setSheet('more')} />}
         head={
-          // 1. What it is, and how long it is covered: the reference's detail hero (56dp tile, Title 2, Subheadline).
+          // 1. What it is, and how long it is covered: the warranty ticket, with the serial number on its stub.
           <View style={styles.hero}>
-            <View style={styles.heroTop}>
-              <Pressable onPress={choosePhoto} accessibilityRole="button" accessibilityLabel={t('detail.photo')}>
-                {photo ? (
-                  <Image source={{ uri: photo.uri }} onError={photo.onError} style={styles.photo} accessibilityIgnoresInvertColors />
-                ) : (
-                  <View style={[styles.photo, styles.photoEmpty]}>
-                    <AppIcon name="camera-outline" size={28} color={colors.tint} />
+            <View style={styles.ticket}>
+              <View style={styles.ticketBody}>
+                <View style={styles.heroTop}>
+                  <Pressable onPress={choosePhoto} accessibilityRole="button" accessibilityLabel={t('detail.photo')}>
+                    {photo ? (
+                      <Image source={{ uri: photo.uri }} onError={photo.onError} style={styles.photo} accessibilityIgnoresInvertColors />
+                    ) : (
+                      <View style={[styles.photo, styles.photoEmpty]}>
+                        <ProductIcon name={productIcon(w.product_name, w.category) as keyof typeof MaterialCommunityIcons.glyphMap} size={28} color={colors.ink} />
+                      </View>
+                    )}
+                  </Pressable>
+                  <View style={styles.flex}>
+                    <Text style={styles.title} accessibilityRole="header">
+                      {w.product_name ?? product}
+                    </Text>
+                    <Text style={styles.store}>{w.category ? `${w.store_name} · ${t(`category.${w.category}`)}` : w.store_name}</Text>
                   </View>
-                )}
-              </Pressable>
-              <View style={styles.flex}>
-                <Text style={styles.title} accessibilityRole="header">
-                  {w.product_name ?? product}
-                </Text>
-                <Text style={styles.store}>{w.store_name}</Text>
+                </View>
+                <View style={styles.facts}>
+                  {[
+                    { label: t('warranty.purchaseDate'), value: date(w.purchase_date) },
+                    { label: t('warranty.endDate'), value: date(w.end_date) },
+                    ...(w.price !== null && w.currency ? [{ label: t('form.price'), value: formatMoney(w.price, w.currency, i18n.language) }] : []),
+                    { label: t('warranty.timeLeft'), value: daysLabel(t, days), color: urgencyColor(days) },
+                  ].map((f: { label: string; value: string; color?: string }) => (
+                    <View key={f.label} style={styles.fact} accessible>
+                      <Text style={styles.factLabel}>{f.label}</Text>
+                      <Text style={[styles.factValue, f.color ? { color: f.color } : null]}>{f.value}</Text>
+                    </View>
+                  ))}
+                </View>
               </View>
-            </View>
-            <View style={styles.status}>
-              <View style={[styles.badge, { backgroundColor: tone.bg }]}>
-                <Text style={[styles.badgeText, { color: tone.fg }]}>{daysLabel(t, days)}</Text>
-              </View>
-              <Text style={styles.store}>{t(days < 0 ? 'warranty.endedOn' : 'warranty.endsOn', { date: date(w.end_date) })}</Text>
+              {serialEntries(w).length > 0 && (
+                <>
+                  <TearLine />
+                  <View style={styles.serials}>
+                    <Barcode value={serialEntries(w)[0].value} />
+                    {serialEntries(w).map((s, i) => (
+                      <Text key={s.value + i} style={styles.serial} selectable accessibilityLabel={`${s.label || t('detail.serial')}: ${s.value}`}>{s.value}</Text>
+                    ))}
+                  </View>
+                </>
+              )}
             </View>
             {w.status === 'needs_input' && <Text style={styles.note}>{t('warranty.needsInput')}</Text>}
-            <Button kind="glass" title={t('counter.open')} icon="storefront-outline" onPress={() => router.push({ pathname: '/counter', params: { id: String(w.id) } })} />
+            <Button title={t('counter.open')} icon="storefront-outline" onPress={() => router.push({ pathname: '/counter', params: { id: String(w.id) } })} />
+            <Button kind="secondary" title={t('detail.originalReceipt')} icon="document-text-outline" disabled={documentBusy !== null}
+              onPress={() => { const d = docs.find((x) => x.label === 'receipt') ?? docs[0]; if (d) viewDocument(d); else setSheet('add'); }} />
+            <Button kind="secondary" title={t('detail.editTicket')} icon="create-outline" testID="edit-ticket" onPress={() => router.push({ pathname: '/warranty/edit', params: { id: String(w.id) } })} />
+            <Button kind="secondary" title={t(rebuilding ? 'rebuild.working' : 'rebuild.button')} icon="sparkles-outline" testID="smart-rebuild" disabled={rebuilding || documentBusy !== null} onPress={() => void smartRebuild()} />
           </View>
         }
       >
@@ -587,7 +650,7 @@ export default function WarrantyDetail() {
                   <View style={[styles.docActions, stackActions && styles.stacked]}>
                     <Button title={t('detail.view')} icon="eye-outline" onPress={() => viewDocument(d)} accessibilityLabel={`${t('detail.view')}: ${d.filename}`} style={!stackActions && styles.docButton} />
                     <Button
-                      kind="glass"
+                      kind="secondary"
                       title={t(documentBusy === d.id ? 'viewer.saving' : 'detail.save')}
                       icon="download-outline"
                       onPress={() => void save(d)}
@@ -635,7 +698,7 @@ export default function WarrantyDetail() {
         {others.length > 0 && (
           <Section title={t('detail.otherCovers')}>
             {others.map((o, i) => (
-              <WarrantyRow key={o.id} warranty={o} separator={i > 0} />
+              <WarrantyRow key={o.id} warranty={o} />
             ))}
           </Section>
         )}
@@ -700,7 +763,7 @@ export default function WarrantyDetail() {
           ))}
           <View style={[styles.noteRow, claims.length > 0 && styles.noteRowLine]}>
             <Input style={styles.noteInput} value={claimTitle} onChangeText={setClaimTitle} placeholder={t('claims.placeholder')} accessibilityLabel={t('claims.title')} onSubmitEditing={startClaim} />
-            <Button kind="glass" title={t('claims.start')} onPress={startClaim} disabled={!claimTitle.trim()} />
+            <Button kind="secondary" title={t('claims.start')} onPress={startClaim} disabled={!claimTitle.trim()} />
           </View>
         </Section>
 
@@ -716,7 +779,7 @@ export default function WarrantyDetail() {
           ))}
           <View style={[styles.noteRow, reminders.length > 0 && styles.noteRowLine]}>
             <Input style={styles.noteInput} value={reminderNote} onChangeText={setReminderNote} placeholder={t('reminder.placeholder')} accessibilityLabel={t('reminder.title')} />
-            <Button kind="glass" title={t('reminder.pickDate')} icon="calendar-outline" onPress={addReminder} />
+            <Button kind="secondary" title={t('reminder.pickDate')} icon="calendar-outline" onPress={addReminder} />
           </View>
         </Section>
 
@@ -756,7 +819,7 @@ export default function WarrantyDetail() {
           ))}
           <View style={[styles.noteRow, history.length > 0 && styles.noteRowLine]}>
             <Input style={styles.noteInput} value={note} onChangeText={setNote} placeholder={t('detail.notePlaceholder')} accessibilityLabel={t('detail.history')} onSubmitEditing={addNote} />
-            <Button kind="glass" title={t('detail.addNote')} onPress={addNote} />
+            <Button kind="secondary" title={t('detail.addNote')} onPress={addNote} />
           </View>
         </Section>
       </Page>
@@ -765,6 +828,21 @@ export default function WarrantyDetail() {
       const openSheet = sheetFor(sheet);
       return <>
       <Sheet open={openSheet !== null} onClose={() => setSheet(null)} title={openSheet?.title ?? ''} sections={openSheet?.sections ?? []} />
+      <SheetFrame open={proposal !== null} onClose={() => setProposal(null)} title={t('rebuild.title')}>
+        <SheetBody>
+          {proposal?.changes.map((c) => (
+            <View key={c.field} style={styles.change} accessible>
+              <Text style={styles.changeField}>{t(`rebuild.field_${c.field}`)}</Text>
+              <Text style={styles.changeBefore}>{shownValue(c, c.before)}</Text>
+              <Text style={styles.changeAfter}>{shownValue(c, c.after)}</Text>
+            </View>
+          ))}
+          <View style={{ gap: 8 }}>
+            <Button title={t('rebuild.keep')} testID="rebuild-keep" onPress={() => void keepRebuild()} />
+            <Button kind="secondary" title={t('rebuild.revert')} testID="rebuild-revert" onPress={() => setProposal(null)} />
+          </View>
+        </SheetBody>
+      </SheetFrame>
       <SheetFrame open={sheet === 'bundle'} onClose={() => { setSheet(null); setSelectedBundleIds(new Set()); }} title={t('bundle.add')}>
         <View style={styles.bundleSheetContainer}>
           {candidates.length === 0 ? (
@@ -865,16 +943,25 @@ const CandidateRow = memo(function CandidateRow({
 });
 
 const useStyles = themed(() => StyleSheet.create({
+  change: { backgroundColor: colors.sheetGroup, borderRadius: RADIUS, padding: 14, gap: 2, marginBottom: 8 },
+  changeField: { ...TYPE.foot, color: colors.ink2 },
+  changeBefore: { ...TYPE.sub, color: colors.ink2, textDecorationLine: 'line-through' },
+  changeAfter: { ...TYPE.body, fontWeight: '600', color: colors.ink },
   flex: { flex: 1 },
-  hero: { gap: 10, paddingTop: 4, paddingHorizontal: 4 },
+  hero: { gap: 10, paddingTop: 4 },
+  ticket: { backgroundColor: colors.card, borderRadius: 24, overflow: 'hidden' },
+  ticketBody: { padding: 20, gap: 16 },
+  facts: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 14 },
+  fact: { width: '50%', gap: 3, paddingRight: 8 },
+  factLabel: { ...TYPE.cap, color: colors.ink2 },
+  factValue: { ...TYPE.headline, color: colors.ink },
+  serials: { paddingTop: 10, paddingBottom: 18, paddingHorizontal: 20, gap: 8 },
+  serial: { ...TYPE.foot, color: colors.ink2, letterSpacing: 1.6, textAlign: 'center' },
   heroTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  photo: { width: 52, height: 52, borderRadius: 13 },
-  photoEmpty: { backgroundColor: colors.fill, alignItems: 'center', justifyContent: 'center' },
-  title: { ...TYPE.title2, color: colors.ink },
+  photo: { width: 52, height: 52, borderRadius: 14 },
+  photoEmpty: { backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' },
+  title: { ...TYPE.title3, fontWeight: '700', color: colors.ink },
   store: { ...TYPE.sub, color: colors.ink2, fontVariant: ['tabular-nums'] },
-  status: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, rowGap: 4 },
-  badge: { borderRadius: 7, paddingHorizontal: 6, paddingVertical: 1 },
-  badgeText: { fontVariant: ['tabular-nums'], ...TYPE.foot, fontWeight: '600' },
   note: { ...TYPE.sub, color: colors.warn },
   empty: { ...TYPE.sub, color: colors.ink2, paddingVertical: 12, paddingHorizontal: ROW_X },
   doc: { paddingVertical: 10, paddingHorizontal: ROW_X, gap: 10 },

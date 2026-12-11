@@ -15,10 +15,10 @@
     "postinstall": "patch-package"
   },
   "dependencies": {
+    "@expo-google-fonts/sora": "^0.4.2",
     "@expo/vector-icons": "^15.0.2",
     "@noble/hashes": "^2.4.0",
     "@react-native-community/datetimepicker": "9.2.1",
-    "@sbaiahmed1/react-native-blur": "^6.0.3",
     "expo": "~58.0.25",
     "expo-brightness": "~58.0.3",
     "expo-calendar": "~58.0.8",

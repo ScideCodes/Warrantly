@@ -59,38 +59,72 @@ function normalizePrice(numStr: string, currencyCode: string): number | null {
   return isNaN(val) ? null : val;
 }
 
+// An amount with its currency on either side ("€89.99", "19 990 Ft"). Thousands take one separator, so two
+// spaces (two columns) end a number.
+const NUM = String.raw`(?:\d{1,3}(?:[ \u00a0.,]\d{3})+|\d{1,12})(?:[.,]\d{2})?(?:,-)?`;
+const CUR = 'ft|huf|eur|usd|gbp|chf|pln|czk|ron|lei|zł|kč|€|\\$|£';
+const MONEY = new RegExp(String.raw`(?<![\p{L}\d])(?:(${CUR})\s?(${NUM})|(?<![.,])(${NUM})\s?(${CUR})(?![\p{L}\d]))`, 'giu');
+
+type Money = { price: number; currency: string; at: number };
+
+function amounts(line: string): Money[] {
+  return [...line.matchAll(MONEY)].flatMap((m) => {
+    const currency = CURRENCY_MAP[(m[1] ?? m[4]).toLowerCase()];
+    const price = normalizePrice(m[2] ?? m[3], currency);
+    return price !== null && price > 0 ? [{ price, currency, at: m.index }] : [];
+  });
+}
+
+// OCR often drops accents ("OSSZESEN"), so these match with accents removed.
+const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '');
+const GRAND_TOTAL = /fizetendo|vegosszeg|nyugtaosszeg|grand\s*total|amount\s*due|total\s*amount|gross\s*total/i;
+const TOTAL = /osszesen|brutto|(?<!sub)total/i;
+const PART_OF_TOTAL = /netto|\bafa\b|afa\s*(?:osszesen|tartalom)|\bvat\b|\btax\b|sub\s*total|reszosszeg/i;
+
+// A net price made into the price paid: when the text names a tax rate and also prints this amount with that
+// tax added, the bigger one is what the buyer paid. Any other price stays as it is.
+export function withTax(price: number, currency: string, text: string): number {
+  const rates = [...text.matchAll(/(?<![\d.,])(\d{1,2}(?:[.,]\d{1,2})?)\s?%/g)].map((m) => Number(m[1].replace(',', '.'))).filter((r) => r >= 2 && r <= 30);
+  if (!rates.length) return price;
+  const printed = [...text.matchAll(new RegExp(String.raw`(?<![\p{L}\d.,])${NUM}(?![\p{L}\d%])`, 'gu'))].map((m) => normalizePrice(m[0], currency) ?? 0);
+  const gross = printed.find((g) => g - price > 1 && rates.some((r) => Math.abs(g - price * (1 + r / 100)) <= (Number.isInteger(g) ? 1 : 0.05)));
+  return gross ?? price;
+}
+
 export function findPrice(text: string): { price: number | null; currency: string | null } {
   const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
-  const totalKeywords = /(?:fizetendő(?:\s*összeg)?|végösszeg|összesen|bruttó(?:\s*végösszeg|\s*összeg)?|nyugtaösszeg|total(?:\s*amount)?|amount\s*due|grand\s*total|gross\s*total)/i;
-  for (const line of lines) {
-    if (totalKeywords.test(line)) {
-      // Start only at the head of a letter run: same matches, without re-scanning the run from every letter.
-      const m = line.match(/(?<![A-Za-z$€£])(?:([A-Za-z$€£]+)\s*)?([0-9\s.,]+)\s*([A-Za-z$€£]+)?/);
-      if (m) {
-        const curSym = (m[3] || m[1] || '').toLowerCase();
-        const cur = CURRENCY_MAP[curSym] ?? (curSym ? curSym.toUpperCase() : null);
-        if (cur) {
-          const num = normalizePrice(m[2], cur);
-          if (num !== null && num > 0) return { price: num, currency: cur };
-        }
-      }
+  const whole = lines.filter((l) => !PART_OF_TOTAL.test(plain(l)));
+  // The amount to pay: the last one on a total line.
+  for (const label of [GRAND_TOTAL, TOTAL]) {
+    for (const line of whole) {
+      const last = label.test(plain(line)) ? amounts(line).at(-1) : undefined;
+      if (last) return { price: withTax(last.price, last.currency, text), currency: last.currency };
     }
   }
-  for (const line of lines) {
-    const m = line.match(/([0-9]{1,3}(?:[\s.][0-9]{3}){1,4}|[0-9]{1,12}(?:[.,][0-9]{2})?)\s*(ft|huf|eur|usd|gbp|chf|pln|czk|ron|€|\$|£)\b/i);
-    if (m) {
-      const cur = CURRENCY_MAP[m[2].toLowerCase()] ?? m[2].toUpperCase();
-      const num = normalizePrice(m[1], cur);
-      if (num !== null && num > 0) return { price: num, currency: cur };
-    }
-  }
-  return { price: null, currency: null };
+  // No total line: the largest amount is the closest guess.
+  const best = whole.flatMap(amounts).sort((a, b) => b.price - a.price)[0];
+  return best ? { price: withTax(best.price, best.currency, text), currency: best.currency } : { price: null, currency: null };
+}
+
+const NOT_A_PRODUCT = /osszesen|vegosszeg|fizetendo|total|netto|brutto|\bafa\b|\bvat\b|\btax\b|bankkartya|keszpenz|kartya|visszajaro|kerekites|szallitas|shipping|delivery|kedvezmeny|discount|cash|card|change|payment|egysegar|price/i;
+
+// A till receipt names a product as "NAME  price", with no quantity or warranty to recognise it by.
+// The most expensive such row is the one worth a warranty.
+function findPricedProduct(lines: string[]): string | null {
+  const priced = lines.flatMap((line) => {
+    if (NOT_A_PRODUCT.test(plain(line))) return [];
+    const found = amounts(line);
+    if (!found.length) return [];
+    const name = line.slice(0, found[0].at).replace(/\s+[1-9](?:\s*(?:db|pcs|[x×]))?\s*$/i, '').replace(/[\s:|-]+$/, '').trim();
+    return /\p{L}{3}/u.test(name) ? [{ name: name.replace(/\s+/g, ' '), price: Math.max(...found.map((f) => f.price)) }] : [];
+  });
+  return priced.sort((a, b) => b.price - a.price)[0]?.name ?? null;
 }
 
 function findScanOrderNumber(text: string): string | null {
   const standard = findOrderNumber(text);
   if (standard) return standard;
-  const match = text.match(/(?:számlaszám|számla\s*sorszáma|bizonylatszám|számla\s*száma|invoice\s*(?:no\.?|#|number))\s*(?:[:#]\s*)?([A-Za-z0-9][\w/.-]{0,39}\d[\w/-]{0,39})/i);
+  const match = text.match(/(?:számlaszám|számla\s*sorszáma|bizonylatszám|nyugtaszám|sorszám|számla\s*száma|invoice\s*(?:no\.?|#|number))\s*(?:[:#]\s*)?([A-Za-z0-9][\w/.-]{0,39}\d[\w/-]{0,39})/i);
   return match?.[1] ?? null;
 }
 
@@ -141,7 +175,7 @@ const METADATA_CONTENT = /(?:adószám|adoszam|tax|vat|bankszámla|iban|swift|bi
 
 function cleanStoreCandidate(raw: string): string | null {
   let s = raw.trim();
-  s = s.replace(/^(?:cégnév|eladó|forgalmazó|kereskedő|szállító|kibocsátó|értékesítő|seller|vendor|store|merchant|sold\s*by|issued\s*by)\s*[:：-]\s*/i, '');
+  s = s.replace(/^(?:cégnév|eladó|forgalmazó|kereskedő|szállító|kibocsátó|értékesítő|seller|vendor|store|merchant|sold\s*by|issued\s*by)(?:\s+neve)?\s*[:：-]\s*/i, '');
   s = s.split(/(?:,|\s-\s|;|\sadószám|\sadoszam|\stax|\scím:)/i)[0].trim();
   if (s.length < 3 || s.length > 60 || NOISE_START.test(s) || METADATA_CONTENT.test(s)) return null;
   if (!/\p{L}{2}/u.test(s)) return null;
@@ -247,15 +281,16 @@ export function parseScanText(fullText: string, today: string): ScanResult {
   const purchaseDate = findDate(text, today);
   const warrantyStartDate = findWarrantyStartDate(text, today);
   const { price, currency } = findPrice(text);
-  const serials = serialCandidates(lines);
+  const orderNumber = findScanOrderNumber(text);
+  const serials = serialCandidates(lines).filter((s) => s !== orderNumber?.toUpperCase());
   const months = items[0]?.months ?? (items.some((i) => i.months !== null) ? null : findScanWarrantyMonths(text));
   return {
     storeName: findStore(lines),
-    productName: items[0]?.name ?? null,
+    productName: items[0]?.name ?? findPricedProduct(lines),
     purchaseDate,
     warrantyStartDate,
     warrantyMonths: months,
-    orderNumber: findScanOrderNumber(text),
+    orderNumber,
     price,
     currency,
     serialNumber: serials[0] ?? null,

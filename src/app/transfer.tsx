@@ -79,7 +79,7 @@ export default function Transfer() {
       footer={
         <View style={styles.actions}>
           <Button title={t('transfer.sendFile')} icon="share-outline" onPress={() => void send('file')} busy={busy === 'file'} disabled={busy !== null} />
-          <Button kind="glass" title={t('transfer.sendPdf')} icon="document-text-outline" onPress={() => void send('pdf')} busy={busy === 'pdf'} disabled={busy !== null} />
+          <Button kind="secondary" title={t('transfer.sendPdf')} icon="document-text-outline" onPress={() => void send('pdf')} busy={busy === 'pdf'} disabled={busy !== null} />
         </View>
       }
     >
@@ -95,7 +95,7 @@ export default function Transfer() {
           <Group>
             {item.documents.map((d, i) => <View key={i}>
               {check(docs.has(i), d.filename, () => setDocs((s) => toggle(s, i)), i > 0, d.label ? t(`docLabel.${d.label}`) : undefined)}
-              {d.local_path && <Button kind="glass" title={t('redact.title')} onPress={() => router.push({ pathname: '/redact', params: { path: d.local_path! } })} />}
+              {d.local_path && <Button kind="secondary" title={t('redact.title')} onPress={() => router.push({ pathname: '/redact', params: { path: d.local_path! } })} />}
             </View>)}
           </Group>
         </>

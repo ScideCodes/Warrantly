@@ -15,7 +15,6 @@ import { whenUnlocked } from '@/lock/gate'; // Play's review window over the loc
 import { clearFoundPictures } from '@/legacyPictures';
 import { runDueBackup } from '@/backup';
 import { Sheet, SheetHost, type IconName, type SheetControl, type SheetSection } from '@/components/Sheet';
-import { DocumentSheet } from '@/components/DocumentSheet';
 import { DocThumb } from '@/components/DocThumb';
 import { displayName, formatMoney, WarrantyRow } from '@/components/WarrantyRow';
 import { getDb } from '@/db/client';
@@ -35,9 +34,9 @@ import { forgetRecent, readRecent } from '@/recentStore';
 import { rescheduleReminders } from '@/reminders';
 import { readBackupHealth } from '@/backupStatus';
 import { getBundleLead, getDensity, getListSort, getUsername, setListSort, type Density } from '@/settings';
-import { BAR_H, colors, CONTROL_H, FIELD_RADIUS, gutter, MAX_WIDTH, RADIUS, TYPE, themed } from '@/theme';
-import { Button, GlassButton, Group, Row, SectionHeader } from '@/components/ui';
-import { LargeTitle, NavBar, useScrollEdge } from '@/components/Page';
+import { BAR_H, colors, CONTROL_H, gutter, MAX_WIDTH, TYPE, themed } from '@/theme';
+import { Button, RoundButton, Group, Row, SectionHeader } from '@/components/ui';
+import { NavBar, useScrollEdge } from '@/components/Page';
 import { AFTER_SLIDE_MS } from '@/components/Dock';
 import { showAlert } from '@/components/Dialog';
 import { finishPendingDeletes, onUndone, showUndo } from '@/undo';
@@ -88,8 +87,6 @@ export default function Home() {
   const [recentVersion, setRecentVersion] = useState(0);
   const [selected, setSelected] = useState<Set<number> | null>(null); // null: not selecting
   const [bulk, setBulk] = useState<null | 'actions' | 'category' | 'collection'>(null);
-  const [docSheet, setDocSheet] = useState<{ w: Warranty; docs: DocumentRow[] } | null>(null);
-  const allDocs = useRef<DocumentRow[]>([]); // the list's own load, for the row's document button without a read
   const [sync, setSync] = useState<SyncState>({ kind: 'idle', problems: [] });
   const [loadFailed, setLoadFailed] = useState(false);
   const updateReady = useUpdateReady();
@@ -98,7 +95,8 @@ export default function Home() {
   const listRef = useRef<SectionList<Warranty, WarrantySection>>(null);
   useScrollToTop(listRef as never); // SectionList works at runtime (getScrollResponder); its types do not match. tapping the list's dock tab again scrolls to the top
   const searchRef = useRef<React.ComponentRef<typeof TextInput>>(null);
-  const { width, fontScale } = useWindowDimensions();
+  const [searchOpen, setSearchOpen] = useState(false);
+  const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   // Keep Add and Settings visible, and keep scroll events entirely on the native driver.
   const edge = useScrollEdge();
@@ -131,7 +129,6 @@ export default function Home() {
     setFilter((f) => (f.kind === 'collection' && !nextCollections.some((c) => c.id === f.id))
       || (f.kind === 'account' && !nextAccounts.some((a) => a.id === f.id))
       || (f.kind === 'archived' && !nextArchived.length) ? { kind: 'all' } : f);
-    allDocs.current = docs;
     setDuplicates(duplicatePairs([...nextWarranties, ...needsInput, ...nextArchived], dismissed).length);
     void readBackupHealth().then((h) => setBackupFailed(h.state === 'failed' || h.state === 'overdue')).catch(() => {});
     setDensityState(getDensity());
@@ -181,7 +178,7 @@ export default function Home() {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- a link is an outside event
     if (params.quick === 'expiring' || params.quick === 'nodocs') { setFilter({ kind: 'all' }); setQuick(params.quick); }
-    if (params.search) setTimeout(() => searchRef.current?.focus(), 350);
+    if (params.search) { setSearchOpen(true); setTimeout(() => searchRef.current?.focus(), 350); }
   }, [params.quick, params.search]);
 
   // Document text (shortlist 8): one indexed query per settled search, never per keystroke.
@@ -313,16 +310,6 @@ export default function Home() {
     return next.size ? next : null; // deselecting the last row ends selecting
   }), []);
   const startSelect = useCallback((id?: number) => setSelected(new Set(id === undefined ? [] : [id])), []);
-  // Answers the tap at once from the documents loaded with the list (reloaded on every visit and after sync).
-  const openDocs = useCallback((w: Warranty) => {
-    const docs = allDocs.current.filter((d) => d.warranty_id === w.id).reverse(); // oldest first, as on the detail page
-    if (docs.length === 1 && openViewer({ ...docs[0], warranty_id: w.id }, displayName(t, w))) return;
-    setDocSheet({ w, docs });
-  }, [t]);
-  // Stable style references let unchanged rows skip renders during sync progress and typing.
-  const rowStyles = useMemo(() => [
-    [styles.card], [styles.card, styles.cardFirst], [styles.card, styles.cardLast], [styles.card, styles.cardFirst, styles.cardLast],
-  ], [styles]);
   const selecting = selected !== null;
   // Android back leaves selecting first, as the Cancel button does.
   useFocusEffect(useCallback(() => {
@@ -330,19 +317,17 @@ export default function Home() {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => { setSelected(null); setBulk(null); return true; });
     return () => sub.remove();
   }, [selecting]));
-  const renderWarranty = useCallback(({ item, index, section }: { item: Warranty; index: number; section: { data: readonly Warranty[] } }) => (
+  const renderWarranty = useCallback(({ item }: { item: Warranty }) => (
     <WarrantyRow
       warranty={item}
-      separator={index > 0}
-      style={rowStyles[(index === 0 ? 1 : 0) + (index === section.data.length - 1 ? 2 : 0)]}
+      style={styles.ticketGap} // a stable reference lets unchanged rows skip renders during sync progress and typing
       density={density}
       selecting={selecting}
       selected={selected?.has(item.id)}
       onToggle={toggle}
       onLongPress={startSelect}
-      onDocument={openDocs}
     />
-  ), [rowStyles, density, selecting, selected, toggle, startSelect, openDocs]);
+  ), [styles, density, selecting, selected, toggle, startSelect]);
   if (!name) return <Redirect href="/onboarding" />;
   const all: Filter = { kind: 'all' };
   const inAll = (f: Filter) =>
@@ -372,6 +357,8 @@ export default function Home() {
     ...(backupFailed ? [{ key: 'backup', icon: 'cloud-offline-outline' as const, color: colors.bad, label: t('health.failedRow'), action: t('home.details'), onPress: () => router.push('/backup-status') }] : []),
   ];
   const usedCategories = CATEGORIES.filter((c) => facets.categories.has(c));
+  const topCategories = [...usedCategories].sort((a, b) => (facets.categories.get(b) ?? 0) - (facets.categories.get(a) ?? 0)).slice(0, 2);
+  const searching = searchOpen || query !== '';
   const stores = [...facets.stores.keys()].sort((a, b) => a.localeCompare(b));
   const chooseSort = (k: SortKey) => { setListSort(k); setSort(k); scrollTop(); };
   const chooseQuick = (q: QuickFilter) => { setQuick((cur) => (cur === q ? null : q)); scrollTop(); };
@@ -400,6 +387,7 @@ export default function Home() {
     ...(stores.length > 1 ? [{ title: t('home.menuStores'), options: stores.map((n) => menuItem({ kind: 'store', name: n })) }] : []),
     {
       options: [
+        { key: 'sticker', icon: 'qr-code-outline' as const, label: t('sticker.scan'), onPress: () => router.push('/scan-sticker') },
         { key: 'select', icon: 'checkmark-circle-outline' as const, label: t('bulk.select'), onPress: () => startSelect() },
         { key: 'household', icon: 'people-outline' as const, label: t('household.title'), onPress: () => router.push('/household') },
         { key: 'attention', icon: 'list-outline' as const, label: t('attention.title'), onPress: () => router.push('/attention') },
@@ -411,53 +399,60 @@ export default function Home() {
 
   const header = (
     <View style={styles.header}>
-      <LargeTitle title={t('home.title')} onLayout={edge.onTitleLayout} />
-      <View style={styles.searchBar}>
-        <TextInput
-          ref={searchRef}
-          style={styles.searchInput}
-          value={query}
-          onChangeText={setQuery}
-          placeholder={t('home.search')}
-          placeholderTextColor={colors.ink2}
-          selectionColor={colors.tint}
-          accessibilityLabel={t('home.search')}
-          accessibilityHint={t('home.searchHint')}
-          returnKeyType="search"
-          autoCorrect={false}
-          autoCapitalize="none"
-          onSubmitEditing={() => Keyboard.dismiss()}
-        />
-        {query !== '' && (
-          <Pressable pressScale={0.9} style={styles.clear} onPress={() => setQuery('')} accessibilityRole="button" accessibilityLabel={t('home.clearSearch')}>
-            <AppIcon name="close-circle" size={18} color={colors.ink2} />
-          </Pressable>
+      <View style={styles.top}>
+        <View style={styles.flex} onLayout={(e) => edge.onTitleLayout(e.nativeEvent.layout.height)}>
+          {total && filter.kind !== 'archived' ? <Text style={styles.total}>{t('home.underWarranty', { total })}</Text> : null}
+          <Text style={styles.heading} accessibilityRole="header">{t('home.heading')}</Text>
+        </View>
+        {!selecting && (
+          <>
+            <RoundButton icon="search-outline" label={t('home.search')} selected={searching} onPress={() => { if (searching) { setQuery(''); Keyboard.dismiss(); } setSearchOpen(!searching); }} />
+            <RoundButton icon="funnel-outline" label={t('home.filter')} color={filter.kind !== 'all' || quick ? colors.tint : colors.ink} selected={filter.kind !== 'all' || quick !== null} onPress={() => filterMenu.current?.open()} />
+          </>
         )}
       </View>
-      {(filter.kind !== 'all' || quick) && (
-        <View style={styles.chips}>
-          {filter.kind !== 'all' && (
-            <Pressable pressScale={0.97} style={styles.filterChip} onPress={() => setFilter(all)} accessibilityRole="button" accessibilityLabel={t('home.clearFilter', { name: filterName(filter) })}>
-              <Text style={styles.filterChipText}>{t('home.showing', { name: filterName(filter) })}</Text>
-              <AppIcon name="close" size={18} color={colors.tintInk} />
-            </Pressable>
-          )}
-          {quick && (
-            <Pressable pressScale={0.97} style={styles.filterChip} onPress={() => setQuick(null)} accessibilityRole="button" accessibilityLabel={t('home.clearFilter', { name: t(quick === 'expiring' ? 'home.quickExpiring' : 'home.quickNoDocs') })}>
-              <Text style={styles.filterChipText}>{t(quick === 'expiring' ? 'home.quickExpiring' : 'home.quickNoDocs')}</Text>
-              <AppIcon name="close" size={18} color={colors.tintInk} />
+      {searching && (
+        <View style={styles.searchBar}>
+          <AppIcon name="search-outline" size={19} color={colors.ink2} />
+          <TextInput
+            ref={searchRef}
+            style={styles.searchInput}
+            value={query}
+            onChangeText={setQuery}
+            placeholder={t('home.search')}
+            placeholderTextColor={colors.ink2}
+            selectionColor={colors.tint}
+            accessibilityLabel={t('home.search')}
+            accessibilityHint={t('home.searchHint')}
+            returnKeyType="search"
+            autoFocus={searchOpen}
+            autoCorrect={false}
+            autoCapitalize="none"
+            onSubmitEditing={() => Keyboard.dismiss()}
+          />
+          {query !== '' && (
+            <Pressable pressScale={0.9} style={styles.clear} onPress={() => setQuery('')} accessibilityRole="button" accessibilityLabel={t('home.clearSearch')}>
+              <AppIcon name="close-circle" size={18} color={colors.ink2} />
             </Pressable>
           )}
         </View>
       )}
-      {counts.covered > 0 && filter.kind !== 'archived' && !selecting && (
-        // Shortlist 1: one slim line of counts; each count is a button for its results.
-        <View style={[styles.summary, (width - 2 * gutter(width)) / fontScale < 280 && { flexDirection: 'column' }]} accessibilityRole="toolbar">
-          <SummaryItem value={counts.covered} label={t('summary.covered')} on={!quick && filter.kind === 'all'} onPress={() => { setQuick(null); setFilter(all); scrollTop(); }} />
-          <SummaryItem value={counts.expiring} label={t('summary.expiring')} on={quick === 'expiring'} tone={counts.expiring ? colors.warn : undefined} onPress={() => { setFilter(all); chooseQuick('expiring'); }} />
-          {/* The counts are over all items, so a tap also drops another filter to show what was counted. */}
-          <SummaryItem value={counts.noDocs} label={t('summary.noDocs')} on={quick === 'nodocs'} onPress={() => { setFilter(all); chooseQuick('nodocs'); }} />
+      {facets.total > 0 && filter.kind !== 'archived' && !selecting && (
+        <View style={styles.chips}>
+          <Chip label={t('home.chipAll', { count: counts.covered })} on={!quick && filter.kind === 'all'} onPress={() => { setQuick(null); setFilter(all); scrollTop(); }} />
+          <Chip label={t('home.chipSoon', { count: counts.expiring })} on={quick === 'expiring'} onPress={() => { setFilter(all); chooseQuick('expiring'); }} />
+          {topCategories.map((key) => (
+            <Chip key={key} label={t(`category.${key}`)} on={filter.kind === 'category' && filter.key === key}
+              onPress={() => { setQuick(null); setFilter(filter.kind === 'category' && filter.key === key ? all : { kind: 'category', key }); scrollTop(); }} />
+          ))}
+          {counts.noDocs > 0 && <Chip label={t('home.quickNoDocs')} on={quick === 'nodocs'} onPress={() => { setFilter(all); chooseQuick('nodocs'); }} />}
         </View>
+      )}
+      {filter.kind !== 'all' && filter.kind !== 'category' && (
+        <Pressable pressScale={0.97} style={styles.filterChip} onPress={() => setFilter(all)} accessibilityRole="button" accessibilityLabel={t('home.clearFilter', { name: filterName(filter) })}>
+          <Text style={styles.filterChipText}>{t('home.showing', { name: filterName(filter) })}</Text>
+          <AppIcon name="close" size={18} color={colors.tintInk} />
+        </Pressable>
       )}
       {sync.kind === 'syncing' && (
         // Routine sync stays quiet: one small line, no banner.
@@ -490,6 +485,11 @@ export default function Home() {
           </Group>
         </View>
       )}
+    </View>
+  );
+
+  const recentCard = (
+    <>
       {recent.length > 0 && !searchQuery && !selecting && filter.kind === 'all' && !quick && (
         // Shortlist 22: small and folded by default; the list itself stays the first thing on screen.
         <Group style={styles.statusCard}>
@@ -517,7 +517,7 @@ export default function Home() {
           )}
         </Group>
       )}
-    </View>
+    </>
   );
 
   const groupTitle = { pinned: 'home.sectionPinned', soon: 'home.sectionSoon', covered: 'home.sectionCovered', hidden: 'home.sectionHidden', expired: 'home.sectionExpired', archived: 'home.sectionArchived' } as const;
@@ -527,21 +527,21 @@ export default function Home() {
   const empty = accounts === null ? <HomeListSkeleton /> : accounts.length || warranties.length || archived.length ? (
     <View style={styles.connect}>
       <Text style={styles.connectBody}>{sync.kind === 'syncing' ? t('home.syncing', { email: sync.email }) : hasSearch ? t('home.noMatch') : t('home.empty_active')}</Text>
-      {hasSearch && <Button title={t('home.resetFilters')} onPress={clearSearchAndFilters} kind="glass" />}
+      {hasSearch && <Button title={t('home.resetFilters')} onPress={clearSearchAndFilters} kind="secondary" />}
     </View>
   ) : (
     <View style={styles.connect}>
       <Text style={styles.connectTitle}>{t('home.emptyTitle')}</Text>
       <Text style={styles.connectBody}>{t('home.emptyBody')}</Text>
       <Button title={t('home.addLong')} onPress={() => router.navigate('/add')} />
-      {gmailImport && <Button title={t('home.connectGmail')} onPress={connect} kind="glass" />}
+      {gmailImport && <Button title={t('home.connectGmail')} onPress={connect} kind="secondary" />}
     </View>
   );
 
   // The expired section's header carries the hidden toggle only when that section is drawn.
   const showHiddenToggleInFooter = visible.hidden.length > 0 && searchQuery.trim() === '' && listFilter.kind !== 'archived' && !showHidden && !(expiredOpen && visible.expired.length > 0);
   const showExpiredToggleInFooter = visible.expired.length > 0 && searchQuery.trim() === '' && listFilter.kind !== 'archived' && !showExpired;
-  const footer = (showHiddenToggleInFooter || showExpiredToggleInFooter) ? (
+  const footer = (
     <View>
       {showHiddenToggleInFooter && (
         <Group style={[styles.expiredToggle, showExpiredToggleInFooter ? { marginBottom: 10 } : null]}>
@@ -559,8 +559,9 @@ export default function Home() {
           </Row>
         </Group>
       )}
+      {recentCard}
     </View>
-  ) : undefined;
+  );
 
   // --- Bulk actions (shortlist 5) on the current selection ---
   const chosen = selected ? shownIds.filter((id) => selected.has(id)) : []; // rows a search or filter took off screen are not acted on
@@ -669,7 +670,7 @@ export default function Home() {
         ListEmptyComponent={empty}
         ListFooterComponent={footer}
         extraData={selected}
-        contentContainerStyle={[styles.list, { maxWidth: MAX_WIDTH, width: '100%', alignSelf: 'center', paddingTop: insets.top + BAR_H, paddingHorizontal: gutter(width), paddingBottom: (selecting ? 160 : 88) + insets.bottom }]}
+        contentContainerStyle={[styles.list, { maxWidth: MAX_WIDTH, width: '100%', alignSelf: 'center', paddingTop: insets.top + (selecting ? BAR_H : 16), paddingHorizontal: gutter(width), paddingBottom: (selecting ? 180 : 108) + insets.bottom }]}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         onScroll={edge.onScroll}
@@ -694,19 +695,16 @@ export default function Home() {
         }
       />
       <NavBar
-        title={selecting ? t('bulk.count', { count: chosen.length }) : t('home.title')}
+        title={selecting ? t('bulk.count', { count: chosen.length }) : t('home.heading')}
         t={edge.t}
         back={false}
-        leading={selecting ? <GlassButton icon="close" label={t('bulk.cancel')} onPress={endSelect} /> : undefined}
+        leading={selecting ? <RoundButton icon="close" label={t('bulk.cancel')} onPress={endSelect} /> : undefined}
         trailing={selecting
-          ? <GlassButton icon={chosen.length === shownIds.length && shownIds.length > 0 ? 'remove-circle-outline' : 'checkmark-done-outline'} label={t(chosen.length === shownIds.length && shownIds.length > 0 ? 'bulk.selectNone' : 'bulk.selectAll')} onPress={() => setSelected(chosen.length === shownIds.length ? new Set() : new Set(shownIds))} />
-          : <>
-            <GlassButton icon="qr-code-outline" label={t('sticker.scan')} onPress={() => router.push('/scan-sticker')} />
-            <GlassButton icon="funnel-outline" label={t('home.filter')} color={filter.kind !== 'all' || quick ? colors.tint : colors.ink} selected={filter.kind !== 'all' || quick !== null} onPress={() => filterMenu.current?.open()} />
-          </>}
+          ? <RoundButton icon={chosen.length === shownIds.length && shownIds.length > 0 ? 'remove-circle-outline' : 'checkmark-done-outline'} label={t(chosen.length === shownIds.length && shownIds.length > 0 ? 'bulk.selectNone' : 'bulk.selectAll')} onPress={() => setSelected(chosen.length === shownIds.length ? new Set() : new Set(shownIds))} />
+          : undefined}
       />
       {chosen.length > 0 && (
-        <View style={[styles.bulkBar, { bottom: insets.bottom + 84 }]}>
+        <View style={[styles.bulkBar, { bottom: insets.bottom + 96 }]}>
           <Button title={t('bulk.actions', { count: chosen.length })} icon="ellipsis-horizontal-circle-outline" onPress={() => setBulk('actions')} style={styles.flex} />
         </View>
       )}
@@ -715,20 +713,16 @@ export default function Home() {
       </SheetHost>
       {/* eslint-disable-next-line react-hooks/refs -- options read refs only when tapped */}
       <Sheet open={bulkSheet !== null} onClose={() => setBulk(null)} title={bulkSheet?.title ?? ''} sections={bulkSheet?.sections ?? []} />
-      <DocumentSheet warranty={docSheet?.w ?? null} docs={docSheet?.docs ?? []} title={docSheet ? displayName(t, docSheet.w) : ''} onClose={() => setDocSheet(null)} />
     </View>
   );
 }
 
-// Compact quick filters: counts support the warranty list, rather than acting as dashboard tiles.
-function SummaryItem({ value, label, on, tone, onPress }: { value: number; label: string; on: boolean; tone?: string; onPress: () => void }) {
+// A filter pill over the list; the chosen one is filled with ink.
+function Chip({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
   const styles = useStyles();
-  const { width, fontScale } = useWindowDimensions();
-  const stacked = (Math.min(width, MAX_WIDTH) - 2 * gutter(width)) / fontScale < 280;
   return (
-    <Pressable pressScale={0.97} onPress={onPress} style={({ pressed }) => [styles.sumItem, stacked && styles.sumStack, on && styles.sumOn, pressed && styles.sumPressed]} accessibilityRole="button" accessibilityLabel={`${value} ${label}`} accessibilityState={{ selected: on }}>
-      <Text style={[styles.sumValue, tone ? { color: tone } : null]}>{value}</Text>
-      <Text style={[styles.sumLabel, on && styles.sumLabelOn]}>{label}</Text>
+    <Pressable pressScale={0.96} onPress={onPress} hitSlop={4} style={[styles.chip, on && styles.chipOn]} accessibilityRole="button" accessibilityState={{ selected: on }}>
+      <Text style={[styles.chipText, on && styles.chipTextOn]}>{label}</Text>
     </Pressable>
   );
 }
@@ -759,22 +753,17 @@ const useStyles = themed(() => StyleSheet.create({
   list: { flexGrow: 1 },
   header: { gap: 12 },
   flex: { flex: 1 },
+  top: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  total: { ...TYPE.foot, color: colors.ink2 },
+  heading: { ...TYPE.large, color: colors.ink },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  // One quiet filter strip; each option keeps a full touch target.
-  summary: { flexDirection: 'row', gap: 4, padding: 4, borderRadius: RADIUS, backgroundColor: colors.card },
-  // Align the counts even when one translated label needs another line.
-  sumItem: { flex: 1, minHeight: 44, borderRadius: RADIUS - 4, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'center', columnGap: 5, paddingVertical: 10, paddingHorizontal: 6 },
-  sumOn: { backgroundColor: colors.select },
-  sumPressed: { backgroundColor: colors.press },
-  sumStack: { flex: 0, width: '100%', justifyContent: 'flex-start', alignItems: 'baseline', paddingHorizontal: 12 },
-  sumValue: { ...TYPE.headline, color: colors.ink, fontVariant: ['tabular-nums'], includeFontPadding: false },
-  sumLabelOn: { color: colors.ink },
-  sumLabel: { ...TYPE.foot, color: colors.ink2, textAlign: 'center', includeFontPadding: false },
+  chip: { minHeight: 36, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 18, backgroundColor: colors.card, justifyContent: 'center' },
+  chipOn: { backgroundColor: colors.ink },
+  chipText: { ...TYPE.foot, fontWeight: '600', color: colors.ink },
+  chipTextOn: { color: colors.bg },
   bulkBar: { position: 'absolute', left: 16, right: 16, flexDirection: 'row' },
-  // Search: the reference's page search field (`input.quick-search`, ios.css line 943): the standard 44dp
-  // field, 9/12 padding, 14 radius, on --card, no glyph. Clear sits inside it like the search input's own x.
-  searchBar: { flexDirection: 'row', alignItems: 'center', minHeight: CONTROL_H, borderRadius: FIELD_RADIUS, backgroundColor: colors.card, paddingLeft: 12, paddingRight: 2 },
-  searchInput: { flex: 1, minHeight: CONTROL_H, ...TYPE.body, color: colors.ink, paddingVertical: 9, paddingHorizontal: 0 },
+  searchBar: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, borderRadius: 24, backgroundColor: colors.card, paddingLeft: 18, paddingRight: 4 },
+  searchInput: { flex: 1, minHeight: 48, ...TYPE.sub, color: colors.ink, paddingVertical: 9, paddingHorizontal: 0 },
   clear: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   filterChip: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 8, minHeight: CONTROL_H, paddingHorizontal: 16, paddingVertical: 8, borderRadius: 22, backgroundColor: colors.tintSoft, maxWidth: '100%' },
   filterChipText: { flexShrink: 1, ...TYPE.sub, fontWeight: '600', color: colors.tintInk, includeFontPadding: false },
@@ -784,10 +773,7 @@ const useStyles = themed(() => StyleSheet.create({
   glyph: { width: 29, alignItems: 'center' },
   statusText: { flex: 1, ...TYPE.body, color: colors.ink },
   statusAction: { ...TYPE.body, color: colors.link },
-  // Each group is one card; rows keep their separators inside it.
-  card: { backgroundColor: colors.card },
-  cardFirst: { borderTopLeftRadius: RADIUS, borderTopRightRadius: RADIUS },
-  cardLast: { borderBottomLeftRadius: RADIUS, borderBottomRightRadius: RADIUS },
+  ticketGap: { marginBottom: 11 }, // each warranty is its own ticket
   expiredToggle: { marginTop: 20 },
   expiredToggleText: { flex: 1, ...TYPE.body, color: colors.ink },
   empty: { ...TYPE.sub, color: colors.ink2, textAlign: 'center', marginTop: 48 },

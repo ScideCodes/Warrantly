@@ -89,7 +89,7 @@ export default function Ignored() {
               </Text>
             </Pressable>
             <Button
-              kind="glass"
+              kind="secondary"
               title={t('ignored.restore')}
               onPress={() => restore(item.id)}
               accessibilityLabel={`${t('ignored.restore')}: ${item.subject ?? item.store_name}`}

@@ -61,7 +61,7 @@ export default function ScanSerial() {
         </Row>
       ))}
       <Button title={t('serial.use')} onPress={use} disabled={!value.trim()} />
-      <Button kind="glass" title={t('serial.again')} onPress={() => { setValue(null); setCandidates([]); }} />
+      <Button kind="secondary" title={t('serial.again')} onPress={() => { setValue(null); setCandidates([]); }} />
     </Group>
   );
 
@@ -74,7 +74,7 @@ export default function ScanSerial() {
             {permission.canAskAgain
               ? <Button title={t('serial.allow')} onPress={() => void request()} />
               : <Button title={t('serial.openSettings')} onPress={() => void Linking.openSettings()} />}
-            <Button kind="glass" title={t('serial.type')} onPress={() => setValue('')} />
+            <Button kind="secondary" title={t('serial.type')} onPress={() => setValue('')} />
           </Group>
         ) : (
           <>
@@ -89,7 +89,7 @@ export default function ScanSerial() {
             </View>
             <Text style={styles.hint} accessibilityLiveRegion="polite">{note ?? t('serial.hint')}</Text>
             <Button title={t('serial.readText')} icon="text-outline" onPress={() => void readText()} busy={reading} />
-            <Button kind="glass" title={t('serial.type')} onPress={() => setValue('')} />
+            <Button kind="secondary" title={t('serial.type')} onPress={() => setValue('')} />
           </>
         )}
       </View>

@@ -80,7 +80,7 @@ export default function ClaimAssistant() {
       <Text style={styles.hint}>{t('assistant.packageHint')}</Text>
       <View style={styles.actions}>
         <Button title={t('assistant.package')} icon="share-outline" onPress={() => void send('package')} busy={busy} disabled={busy || !subject.trim() || !body.trim()} />
-        <Button kind="glass" title={t('assistant.email')} icon="mail-outline" onPress={() => void send('email')} disabled={busy || !subject.trim() || !body.trim()} />
+        <Button kind="secondary" title={t('assistant.email')} icon="mail-outline" onPress={() => void send('email')} disabled={busy || !subject.trim() || !body.trim()} />
       </View>
     </>}
   </Page>;

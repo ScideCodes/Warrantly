@@ -1,12 +1,11 @@
 import { useContext, useState } from 'react';
 import { StyleSheet, useWindowDimensions, type ViewStyle } from 'react-native';
 import { Pressable, Text, View } from '@/components/themeMotion';
-import { GlassFill } from '@/components/GlassFill';
-import { glass, SolidGlass, useGlassPress } from '@/components/ui';
+import { Surface } from '@/components/ui';
 import { pillColumns } from '@/pillColumns';
 import { colors, TYPE } from '@/theme';
 
-// Glass pills of one width, in rows that are always full: three choices sit side by side or stack, never
+// Pills of one width, in rows that are always full: three choices sit side by side or stack, never
 // two over one. Labels are measured as drawn, so translations and larger text pick the right grid.
 export default function ChoicePills({ options, disabled }: { options: { key: string; label: string; selected: boolean; onPress: () => void }[]; disabled: boolean }) {
   const [width, setWidth] = useState(0);
@@ -35,18 +34,12 @@ export default function ChoicePills({ options, disabled }: { options: { key: str
   );
 }
 
-// One pill: interactive glass (useGlassPress).
 function Pill({ option: o, disabled, style }: { option: { label: string; selected: boolean; onPress: () => void }; disabled: boolean; style: ViewStyle & { height: number } }) {
-  const press = useGlassPress();
-  const solid = useContext(SolidGlass);
+  const surface = useContext(Surface);
   return (
-    <Pressable onPress={o.onPress} onPressIn={press.onPressIn} onPressOut={press.onPressOut} disabled={disabled} accessibilityRole="radio" accessibilityState={{ selected: o.selected, disabled }}
-      style={[glass(), style, { transform: [{ scale: press.scale }] }]}>
-      <GlassFill radius={style.height / 2} highlight={o.selected ? colors.tintSoft : undefined} style={styles.cell} solid={solid}>
-        {press.light}
-        <Text style={[styles.text, o.selected && styles.bold, { color: o.selected ? colors.tintInk : colors.ink }]} numberOfLines={1}>{o.label}</Text>
-        {press.touch}
-      </GlassFill>
+    <Pressable onPress={o.onPress} pressScale={0.97} disabled={disabled} accessibilityRole="radio" accessibilityState={{ selected: o.selected, disabled }}
+      style={[styles.cell, style, { backgroundColor: o.selected ? colors.ink : colors[surface] }]}>
+      <Text style={[styles.text, o.selected && styles.bold, { color: o.selected ? colors.bg : colors.ink }]} numberOfLines={1}>{o.label}</Text>
     </Pressable>
   );
 }

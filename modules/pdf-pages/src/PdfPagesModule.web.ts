@@ -8,4 +8,6 @@ export default {
   thumbnail: (_fileUri: string, _width: number): Promise<PdfPage> => none(),
   renderForText: async (_fileUri: string, _width: number, _first: number, _count: number) => ({ pageCount: 0, pages: [] as string[] }),
   smallJpeg: (_fileUri: string, _size: number): Promise<string> => none(),
+  askNano: async (_prompt: string): Promise<string | null> => null,
+  recognizeLines: async (_uri: string) => [] as { text: string; left: number; top: number; right: number; bottom: number }[],
 };

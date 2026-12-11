@@ -18,6 +18,7 @@ import { getDb } from '@/db/client';
 import { updateWidget } from '@/widget';
 import { useReminderTaps } from '@/reminders';
 import { colors, useTheme } from '@/theme';
+import { Sora_400Regular, Sora_500Medium, Sora_600SemiBold, Sora_700Bold, useFonts } from '@expo-google-fonts/sora';
 
 
 // A screen opened by a link (widget tap) gets the home screen under it, so Back lands there.
@@ -101,6 +102,9 @@ export default function RootLayout() {
   useEffect(() => {
     i18n.changeLanguage(appLanguage()); // the phone's language changed; a language chosen in Settings stays
   }, [locales]);
+  // Bundled with the app, so this takes a moment at most. If loading fails, the app opens in the system font.
+  const [fontsLoaded, fontError] = useFonts({ Sora_400Regular, Sora_500Medium, Sora_600SemiBold, Sora_700Bold });
+  if (!fontsLoaded && !fontError) return null;
 
   return (
     <ShareIntentProvider>

@@ -7,7 +7,7 @@ import { StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { displayName, formatDate, WarrantyRow } from '@/components/WarrantyRow';
 import { ListPage } from '@/components/Page';
-import { Button, GlassButton, Group, SectionHeader } from '@/components/ui';
+import { Button, RoundButton, Group, SectionHeader } from '@/components/ui';
 import { getDb } from '@/db/client';
 import { answerReturn, deleteWarranty, listReturnPrompts, type ReturnPrompt, type Warranty } from '@/db/repo.ts';
 import { dismissedMissingDetails, dismissMissingDetails, missingDetails } from '@/db/productTools';
@@ -43,7 +43,7 @@ export default function Attention() {
   const header = (
     <>
       {(dismissed.length > 0 || showDismissed) && <View style={styles.toggle}>
-        <Button kind="glass" title={t(showDismissed ? 'attention.showActive' : 'attention.showDismissed', { count: dismissed.length })} onPress={() => setShowDismissed(value => !value)} />
+        <Button kind="secondary" title={t(showDismissed ? 'attention.showActive' : 'attention.showDismissed', { count: dismissed.length })} onPress={() => setShowDismissed(value => !value)} />
       </View>}
       {!showDismissed && returns.map((p) => (
         <View key={p.id}>
@@ -54,7 +54,7 @@ export default function Attention() {
             </Text>
             <View style={styles.actions}>
               <Button kind="destructive" title={t('returns.delete')} onPress={() => answer(p, true)} style={styles.action} />
-              <Button kind="glass" title={t('returns.keep')} onPress={() => answer(p, false)} style={styles.action} />
+              <Button kind="secondary" title={t('returns.keep')} onPress={() => answer(p, false)} style={styles.action} />
             </View>
           </Group>
         </View>
@@ -72,10 +72,10 @@ export default function Attention() {
       keyExtractor={(w) => String(w.id)}
       renderItem={({ item, index }) => (
         <View style={[styles.row, styles.item, index === 0 && styles.first, index === visible.length - 1 && styles.last]}>
-          <WarrantyRow warranty={item} separator={index > 0} style={styles.warranty}
+          <WarrantyRow warranty={item} style={styles.warranty}
             to={{ pathname: '/warranty/[id]', params: { id: String(item.id) } }} />
           <View style={styles.dismiss}>
-            <GlassButton icon={showDismissed ? "arrow-undo-outline" : "close"} label={t(showDismissed ? 'attention.restoreProduct' : 'attention.dismissProduct', { product: displayName(t, item) })}
+            <RoundButton icon={showDismissed ? "arrow-undo-outline" : "close"} label={t(showDismissed ? 'attention.restoreProduct' : 'attention.dismissProduct', { product: displayName(t, item) })}
               onPress={() => void getDb().then(db => dismissMissingDetails(db, item.id, !showDismissed)).then(reload).catch(e => showAlert(String(e)))} />
           </View>
         </View>

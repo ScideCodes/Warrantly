@@ -7,7 +7,7 @@ import { Button, Group } from '@/components/ui';
 import { restartIntoUpdate } from '@/appUpdate';
 import { getUpdateLater, setUpdateLater } from '@/settings';
 import { showUpdateCard } from '@/updateCard';
-import { colors, RADIUS, TYPE, themed } from '@/theme';
+import { colors, TYPE, themed } from '@/theme';
 import { todayYmd } from '@/warranty';
 
 // iOS 27 Liquid Glass update card: glass styling, concentric radius, smooth dismissal.
@@ -45,7 +45,7 @@ export function UpdateCard({ pending }: { pending: boolean }) {
           </View>
         </View>
         <View style={styles.buttons}>
-          <Button title={t('home.updateLater')} kind="glass" onPress={later} style={styles.button} disabled={busy} />
+          <Button title={t('home.updateLater')} kind="secondary" onPress={later} style={styles.button} disabled={busy} />
           <Button title={t('home.updateRestart')} onPress={restart} style={styles.button} busy={busy} />
         </View>
       </Group>
@@ -58,7 +58,7 @@ const useStyles = themed(() => StyleSheet.create({
     marginTop: 8,
     padding: 16,
     gap: 14,
-    borderRadius: RADIUS,
+    borderRadius: 42, // 26 button + 16 padding
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,
   },

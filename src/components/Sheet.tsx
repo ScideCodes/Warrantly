@@ -5,7 +5,7 @@ import { Animated, Keyboard, Modal, PanResponder, Platform, ScrollView, StyleShe
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 import { colors, MAX_WIDTH, ROW_X, SHEET_SPRING, TYPE, themed } from '@/theme';
-import { GlassButton, Group, reduceMotion, Row, SolidGlass, springTo, stopSpring, type IconName } from '@/components/ui';
+import { RoundButton, Group, reduceMotion, Row, Surface, springTo, stopSpring, type IconName } from '@/components/ui';
 import { useLocked } from '@/lock/gate';
 import { useIsFocused } from 'expo-router';
 
@@ -112,7 +112,8 @@ export function SheetFrame({ open, onClose, title, children }: { open: boolean; 
     settle(height.current + 32, gone, fling.current);
     fling.current = undefined;
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
-  const paddingBottom = keyboardHeight ? 8 : Math.max(0, insets.bottom - 6);
+  // At least the 16 dp the content keeps at the sides, so a bottom button follows the corner: 26 + 16 = 42.
+  const paddingBottom = keyboardHeight ? 16 : Math.max(16, insets.bottom - 6);
   // The content's first layout: the panel's height is where it ends plus the panel's bottom padding.
   const startOpening = (e: LayoutChangeEvent) => {
     if (!opening.current) return;
@@ -158,7 +159,7 @@ export function SheetFrame({ open, onClose, title, children }: { open: boolean; 
   if (!shown) return null;
   return (
     <Modal visible={!locked && focused} transparent animationType="none" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
-      <SolidGlass.Provider value>
+      <Surface.Provider value="sheetGroup">
         <Animated.View style={[styles.backdrop, { opacity: dim }]} onLayout={e => setModalHeight(e.nativeEvent.layout.height)}>
           <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityRole="button" accessibilityLabel={t('sheet.close')} />
         </Animated.View>
@@ -175,7 +176,7 @@ export function SheetFrame({ open, onClose, title, children }: { open: boolean; 
               <View style={styles.grabber} />
             </View>
             <View style={styles.toolbar}>
-              <GlassButton testID="sheet-close" icon="close" size={18} label={t('sheet.close')} onPress={onClose} />
+              <RoundButton testID="sheet-close" icon="close" size={18} label={t('sheet.close')} onPress={onClose} />
               <Text style={styles.title} numberOfLines={1} accessibilityRole="header">
                 {title}
               </Text>
@@ -188,7 +189,7 @@ export function SheetFrame({ open, onClose, title, children }: { open: boolean; 
             </View>
           )}
         </Animated.View>
-      </SolidGlass.Provider>
+      </Surface.Provider>
     </Modal>
   );
 }
@@ -282,15 +283,15 @@ export function Sheet({ open, onClose, title, subtitle, sections }: { open: bool
 
 const useStyles = themed(() => StyleSheet.create({
   backdrop: { ...StyleSheet.absoluteFill, backgroundColor: colors.dim },
-  panel: { position: 'absolute', left: 6, right: 6, bottom: 6, backgroundColor: colors.sheetBg, borderTopLeftRadius: 38, borderTopRightRadius: 38, borderBottomLeftRadius: 58, borderBottomRightRadius: 58, boxShadow: colors.shadow, overflow: 'hidden' },
-  grab: { height: 10, paddingTop: 6, alignItems: 'center' },
+  panel: { position: 'absolute', left: 6, right: 6, bottom: 6, backgroundColor: colors.sheetBg, borderTopLeftRadius: 38, borderTopRightRadius: 38, borderBottomLeftRadius: 42, borderBottomRightRadius: 42, boxShadow: colors.shadow, overflow: 'hidden' },
+  grab: { height: 15, paddingTop: 6, alignItems: 'center' }, // puts the close button 16 dp from the top, as from the side: 22 + 16 = 38
   grabber: { width: 60, height: 4, borderRadius: 2, backgroundColor: colors.grabber },
   toolbar: { minHeight: 50, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingBottom: 4 },
   title: { ...TYPE.bar, flex: 1, color: colors.ink, textAlign: 'center', paddingHorizontal: 4 },
   toolbarEnd: { width: 44 },
   body: { flexShrink: 1, minHeight: 0 }, // passes the panel's height limit on to scrolling content
   scroll: { flexGrow: 0, flexShrink: 1, minHeight: 0 },
-  content: { paddingTop: 4, paddingHorizontal: 16, paddingBottom: 24 },
+  content: { paddingTop: 4, paddingHorizontal: 16 },
   note: { ...TYPE.sub, color: colors.ink2, paddingHorizontal: ROW_X, paddingBottom: 12 },
   sectionTitle: { ...TYPE.headline, color: colors.ink, marginTop: 22, marginBottom: 7, paddingHorizontal: 4 },
   gap: { height: 22 },

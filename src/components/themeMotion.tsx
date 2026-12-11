@@ -2,6 +2,7 @@ import { forwardRef, useState, useSyncExternalStore, type ComponentRef } from 'r
 import {
   AccessibilityInfo,
   Animated,
+  StyleSheet,
   Pressable as NativePressable,
   TextInput as NativeTextInput,
   View as NativeView,
@@ -13,6 +14,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import type { CSSTransitionProperties } from 'react-native-reanimated';
+import { fontFor } from '@/fonts';
 
 // One preference listener for the app, including changes made while it is open.
 let reduced = false;
@@ -51,7 +53,7 @@ export const View = forwardRef<ComponentRef<typeof NativeView>, ViewProps>(funct
 });
 
 export const Text = forwardRef<ComponentRef<typeof NativeText>, TextProps>(function ThemeText({ style, ...props }, ref) {
-  return <NativeText {...props} ref={ref} style={[{ includeFontPadding: false }, style]} />;
+  return <NativeText {...props} ref={ref} style={[{ includeFontPadding: false }, style, fontFor(StyleSheet.flatten(style))]} />;
 });
 
 const AnimatedPressable = Animated.createAnimatedComponent(NativePressable);
@@ -84,5 +86,5 @@ export const Pressable = forwardRef<ComponentRef<typeof NativePressable>, Pressa
 });
 
 export const TextInput = forwardRef<ComponentRef<typeof NativeTextInput>, TextInputProps>(function ThemeInput({ style, ...props }, ref) {
-  return <NativeTextInput {...props} ref={ref} style={style} />;
+  return <NativeTextInput {...props} ref={ref} style={[style, fontFor(StyleSheet.flatten(style))]} />;
 });

@@ -84,9 +84,9 @@ export default function Documents() {
           {(index.running || left > 0 || index.failed > 0) && (
             <View style={styles.indexActions}>
               {index.running
-                ? <Button kind="glass" title={t('docs.stop')} onPress={cancelIndex} />
-                : left > 0 ? <Button kind="glass" title={t('docs.readNow')} onPress={() => void readAll()} /> : null}
-              {!index.running && index.failed > 0 && <Button kind="glass" title={t('docs.retryFailed', { count: index.failed })} onPress={() => void retry()} />}
+                ? <Button kind="secondary" title={t('docs.stop')} onPress={cancelIndex} />
+                : left > 0 ? <Button kind="secondary" title={t('docs.readNow')} onPress={() => void readAll()} /> : null}
+              {!index.running && index.failed > 0 && <Button kind="secondary" title={t('docs.retryFailed', { count: index.failed })} onPress={() => void retry()} />}
             </View>
           )}
         </Group>

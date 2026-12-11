@@ -1,9 +1,11 @@
 // Serial number reading (shortlist 11): candidates from a barcode or from text read off a label. The user
 // always confirms or edits the value before it is saved. Pure, tested in Node.
 
-const LABEL = /\b(?:s\/?n|sn\b|serial(?:\s*(?:no|number|nr|id|#))?|ser\.?\s*no|sorozatsz[aá]m|gy[aá]ri\s*(?:sz[aá]m|sz\.)|gy\.?\s*sz\.?|gsz\.?|imei)\b\.?\s*[:#=\s-]?\s*([A-Z0-9][A-Z0-9-]{3,29})/i;
+const LABEL = /\b(?:s\/?n|sn\b|serial(?:\s*(?:no|number|nr|id|#))?|ser\.?\s*no|sorozatsz[aá]m|gy[aá]ri\s*(?:sz[aá]m|sz\.)|gy[aá]rt[aá]si\s*sz[aá]m|gy\.?\s*sz\.?|gsz\.?|imei)\b\.?\s*[:#=\s-]?\s*([A-Z0-9][A-Z0-9-]{3,29})/i;
 // Lookaheads bounded to the token's 30 chars: open-ended ones rescan long runs from every start (ReDoS).
 const TOKEN = /\b(?=[A-Z0-9-]{0,29}\d)(?=[A-Z0-9-]{0,29}[A-Z])[A-Z0-9][A-Z0-9-]{5,29}\b/g;
+// A capacity or size ("24000MAH") is not a serial.
+const MEASURE = /^\d+(?:MAH|WH|GB|TB|MB|HZ|ML|CM|MM|KG)$/;
 
 // A labelled value ("S/N: ABC123") first, then code-like words with both letters and digits; longest first.
 export function serialCandidates(lines: string[]): string[] {
@@ -17,7 +19,7 @@ export function serialCandidates(lines: string[]): string[] {
     if (m) add(m[1].toUpperCase());
   }
   const rest: string[] = [];
-  for (const line of lines) for (const m of line.toUpperCase().matchAll(TOKEN)) if (!out.includes(m[0])) rest.push(m[0]);
+  for (const line of lines) for (const m of line.toUpperCase().matchAll(TOKEN)) if (!out.includes(m[0]) && !MEASURE.test(m[0])) rest.push(m[0]);
   [...new Set(rest)].sort((a, b) => b.length - a.length).slice(0, 5).forEach(add);
   return out.slice(0, 6);
 }

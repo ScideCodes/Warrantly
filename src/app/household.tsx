@@ -41,7 +41,7 @@ export default function Household() {
   const visible = items.filter(w => plain(`${w.product_name} ${w.store_name}`).includes(plain(query.trim())));
   return <ListPage title={t('household.title')} lead={t('household.lead')}
     header={<>
-      <Button kind="glass" title={t('household.receive')} icon="download-outline" onPress={() => void receive()} disabled={busy} />
+      <Button kind="secondary" title={t('household.receive')} icon="download-outline" onPress={() => void receive()} disabled={busy} />
       <SectionHeader title={t('household.choose')} />
       <Input value={query} onChangeText={setQuery} placeholder={t('home.search')} accessibilityLabel={t('home.search')} style={styles.search} />
     </>}

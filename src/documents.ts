@@ -4,7 +4,6 @@ import { Directory, File, Paths } from 'expo-file-system';
 import * as MailComposer from 'expo-mail-composer';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
-import { extractTextFromImage } from 'expo-text-extractor';
 import { Linking } from 'react-native';
 import DocumentScanner, { ScanDocumentResponseStatus } from 'react-native-document-scanner-plugin';
 import i18n from '@/i18n';
@@ -14,6 +13,7 @@ import { imageMime } from '@/safeLinks';
 import { saveDocumentCopy } from './documentSave';
 import PdfPages from '../modules/pdf-pages';
 import { readPdfText } from './pdfText';
+import { readImageText } from './ocr';
 
 // Documents kept with warranties (brainstorm section 18): scans become one PDF in the app's own folder.
 const folder = () => {
@@ -71,7 +71,7 @@ export async function fileToDocument(uri: string, name: string, mimeType: string
           const batch = await PdfPages.renderForText(documentUri(pdf.name), 1400, first, Math.min(count, PDF_TEXT_PAGES - first));
           return { ...batch, pageCount: Math.min(batch.pageCount, PDF_TEXT_PAGES) };
         },
-        extractTextFromImage,
+        readImageText,
         () => false,
       );
     } catch (e) {
@@ -107,7 +107,7 @@ export async function textToDocument(text: string, title: string): Promise<{ tex
 }
 
 async function imagesToPdf(images: { uri: string; mimeType: string }[]): Promise<{ text: string; localPath: string }> {
-  const text = (await Promise.all(images.map(({ uri }) => extractTextFromImage(uri)))).map((lines) => lines.join('\n')).join('\n');
+  const text = (await Promise.all(images.map(({ uri }) => readImageText(uri)))).map((lines) => lines.join('\n')).join('\n');
 
   // One A4 page per photo. Images are inlined: print HTML cannot load local files on every platform.
   const pages = images
@@ -164,7 +164,7 @@ export async function readImportDocument(localPath: string, cancelled: () => boo
     const batch = await PdfPages.renderForText(documentUri(localPath), 1400, first, count);
     if (batch.pageCount > 20) throw new Error(i18n.t('docFile.autofillLimit'));
     return batch;
-  }, extractTextFromImage, cancelled);
+  }, readImageText, cancelled);
 }
 
 export function deleteDocuments(localPaths: string[]): void {

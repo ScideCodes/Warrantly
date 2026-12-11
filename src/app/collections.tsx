@@ -84,7 +84,7 @@ export default function Collections() {
                 onChange={(kind) => setEditing({ ...editing, kind })}
               />
               <Button title={t('collections.save')} onPress={() => void save()} disabled={!editing.name.trim()} busy={saving} />
-              {editing.id !== null && <Button kind="glass" title={t('collections.delete')} onPress={() => remove(list.find((c) => c.id === editing.id)!)} />}
+              {editing.id !== null && <Button kind="secondary" title={t('collections.delete')} onPress={() => remove(list.find((c) => c.id === editing.id)!)} />}
             </View>
           )}
         </SheetBody>

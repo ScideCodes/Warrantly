@@ -2,6 +2,9 @@ import { duplicatePairs } from '@/duplicates';
 import { listWarranties, listArchived } from '@/db/repo';
 import { showAlert } from '@/components/Dialog';
 import ChoicePills from '@/components/ChoicePills';
+import PriceField from '@/components/PriceField';
+import { getDefaultCurrency } from '@/settings';
+import { getLocales } from 'expo-localization';
 import SerialNumbersEditor from '@/components/SerialNumbersEditor';
 import { serialFields, validSerialEntries } from '@/serialNumbers';
 import { takeScannedSerial } from '@/serial';
@@ -25,6 +28,9 @@ import { todayYmd } from '@/warranty';
 import { colors, TYPE, themed } from '@/theme';
 import { readImportDocument } from '@/documents';
 import { cancelIndex } from '@/docIndex';
+import { askAboutReceipt } from '@/ocr';
+
+const localCurrency = () => getDefaultCurrency() || (getLocales()[0]?.currencyCode ?? 'EUR');
 
 export default function ImportReview() {
   const { inbox } = useLocalSearchParams<{ inbox: string }>();
@@ -38,6 +44,7 @@ export default function ImportReview() {
   const [attempt, setAttempt] = useState(0);
   const [sourceModal, setSourceModal] = useState<{ value: string; label: string; mode: 'excerpt' | 'full' } | null>(null);
   const saving = useRef(false);
+  const readAs = useRef('');
   const scanTarget = useRef<{ product: number; serial: number } | null>(null);
   useFocusEffect(useCallback(() => {
     const serial = takeScannedSerial();
@@ -62,9 +69,12 @@ export default function ImportReview() {
         } catch { if (active) setError(i18n.t('importReview.readFailed')); }
       }
       if (!active) return;
-      const initial = reviewDraft(found.text, todayYmd());
+      const smart = await askAboutReceipt(found.text, todayYmd());
+      if (!active) return;
+      const initial = reviewDraft(found.text, todayYmd(), {}, smart);
+      readAs.current = initial.store; // corrections are remembered under the store as it was read
       setItem(found);
-      setDraft(reviewDraft(found.text, todayYmd(), readChoices(initial.store)));
+      setDraft(reviewDraft(found.text, todayYmd(), readChoices(initial.store), smart));
     }).catch(() => { if (active) setError(i18n.t('importReview.loadFailed')); });
     return () => { active = false; };
   }, [inbox, attempt, i18n]);
@@ -92,7 +102,7 @@ export default function ImportReview() {
       }
       await saveReviewedImport(db, item.id, draft);
       // Corrections are optional convenience. Failure here must never invite a second import.
-      if (remember) { try { rememberChoices(reviewDraft(item.text, todayYmd()).store, correctedChoices(draft.products)); } catch { /* records already saved */ } }
+      if (remember) { try { rememberChoices(readAs.current, correctedChoices(draft.products)); } catch { /* records already saved */ } }
       router.dismissTo('/'); // replace would stack a second tab group over the old one
     } catch (e) {
       setError(e instanceof Error ? e.message : t('importReview.saveFailed'));
@@ -113,12 +123,12 @@ export default function ImportReview() {
   return <>
     <Page title={t('importReview.title')} lead={t('importReview.lead')}
       footer={draft ? <Button title={t('importReview.save', { count })} onPress={() => void save()} busy={busy} disabled={!reviewValid(draft) || busy} /> : undefined}>
-      {!draft ? <View style={styles.status}>{error ? <><Text style={styles.error}>{error}</Text><Button kind="glass" title={t('home.retry')} onPress={() => { setError(null); setAttempt(a => a + 1); }} /></> : <ActivityIndicator color={colors.ink2} />}</View> : <>
-        <Button kind="glass" title={t('importReview.preview')} onPress={() => router.push({ pathname: '/document', params: { path: item!.local_path, title: item!.filename } })} />
+      {!draft ? <View style={styles.status}>{error ? <><Text style={styles.error}>{error}</Text><Button kind="secondary" title={t('home.retry')} onPress={() => { setError(null); setAttempt(a => a + 1); }} /></> : <ActivityIndicator color={colors.ink2} />}</View> : <>
+        <Button kind="secondary" title={t('importReview.preview')} onPress={() => router.push({ pathname: '/document', params: { path: item!.local_path, title: item!.filename } })} />
         <SectionHeader title={t('importReview.purchase')} />
         <Group style={styles.group}>
           <View style={styles.field}><View style={styles.heading}><Text style={styles.label}>{t('form.store')}</Text>{sourceButton(draft.store, t('form.store'))}</View><Input accessibilityLabel={t('form.store')} value={draft.store} placeholder={t('importReview.required')} onChangeText={store => setDraft(d => d && ({ ...d, store }))} editable={!busy} /></View>
-          <View style={styles.field}><View style={styles.heading}><Text style={styles.label}>{t('form.purchaseDate')}</Text>{sourceButton(draft.date, t('form.purchaseDate'))}</View><Button kind="glass" title={draft.date ? formatDate(draft.date, i18n.language) : t('importReview.chooseDate')} disabled={busy} onPress={() => pickDate({ title: t('form.purchaseDate'), value: draft.date || todayYmd(), onPick: date => setDraft(d => d && ({ ...d, date })) })} /></View>
+          <View style={styles.field}><View style={styles.heading}><Text style={styles.label}>{t('form.purchaseDate')}</Text>{sourceButton(draft.date, t('form.purchaseDate'))}</View><Button kind="secondary" title={draft.date ? formatDate(draft.date, i18n.language) : t('importReview.chooseDate')} disabled={busy} onPress={() => pickDate({ title: t('form.purchaseDate'), value: draft.date || todayYmd(), onPick: date => setDraft(d => d && ({ ...d, date })) })} /></View>
           <View style={styles.field}><Text style={styles.label}>{t('form.orderNumber')}</Text><Input accessibilityLabel={t('form.orderNumber')} value={draft.order} onChangeText={order => setDraft(d => d && ({ ...d, order }))} editable={!busy} /></View>
         </Group>
         <SectionHeader title={t('importReview.products')} />
@@ -133,6 +143,8 @@ export default function ImportReview() {
             <Input accessibilityLabel={`${t('form.product')} ${index + 1}`} value={product.name} placeholder={t('importReview.required')} onChangeText={name => update(index, { name })} editable={!busy} />
             <View style={styles.heading}><Text style={styles.label}>{t('importReview.months')}</Text>{sourceButton(product.original || product.months, t('importReview.months'))}</View>
             <Input accessibilityLabel={`${t('importReview.months')} ${index + 1}`} keyboardType="number-pad" value={product.months} placeholder={t('importReview.enterMonths')} onChangeText={months => update(index, { months })} editable={!busy} />
+            <PriceField amount={product.price ?? ''} currency={product.currency ?? localCurrency()} disabled={busy}
+              onAmount={price => update(index, { price, currency: product.currency ?? localCurrency() })} onCurrency={currency => update(index, { currency })} />
             <View style={styles.field}>
               <Text style={styles.label}>{t('form.coverage')}</Text>
               <ChoicePills disabled={busy} options={([null, 'store', 'extended'] as const).map(coverage => ({
@@ -146,10 +158,10 @@ export default function ImportReview() {
             {(!product.name.trim() || !/^(?:[1-9]|[1-9]\d|1[01]\d|120)$/.test(product.months)) && <Text style={styles.hint}>{t('importReview.checkMissing')}</Text>}
           </View>}
         </Group>)}
-        <Button kind="glass" title={t('importReview.add')} disabled={busy || draft.products.length >= 100} onPress={() => setDraft(d => d && ({ ...d, products: [...d.products, { original: '', name: '', months: '', selected: true }] }))} />
+        <Button kind="secondary" title={t('importReview.add')} disabled={busy || draft.products.length >= 100} onPress={() => setDraft(d => d && ({ ...d, products: [...d.products, { original: '', name: '', months: '', selected: true }] }))} />
         <Group style={styles.remember}><Text style={styles.flex}>{t('importReview.remember')}</Text><Switch value={remember} onValueChange={setRemember} disabled={busy} accessibilityLabel={t('importReview.remember')} /></Group>
         <Text style={styles.hint}>{t('importReview.local')}</Text>
-        <Button kind="glass" title={t('importReview.forget')} disabled={busy} onPress={() => { forgetChoices(reviewDraft(item!.text, todayYmd()).store); setRemember(false); }} />
+        <Button kind="secondary" title={t('importReview.forget')} disabled={busy} onPress={() => { forgetChoices(reviewDraft(item!.text, todayYmd()).store); setRemember(false); }} />
         {!reviewValid(draft) && <Text style={styles.hint}>{t('importReview.requiredHint')}</Text>}
         {error && <Text style={styles.error}>{error}</Text>}
       </>}

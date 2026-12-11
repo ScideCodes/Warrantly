@@ -84,7 +84,7 @@ const WheelRow = memo(function WheelRow({ i, height, chosen }: { i: number; heig
 });
 
 const useStyles = themed(() => StyleSheet.create({
-  content: { paddingHorizontal: 20, paddingBottom: 20, gap: 20 },
+  content: { paddingHorizontal: 16, gap: 20 },
   wheels: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   column: { flex: 1, maxWidth: 136, minWidth: 0, gap: 8 },
   label: { ...TYPE.foot, color: colors.ink2, textAlign: 'center' },

@@ -10,10 +10,8 @@ import { getDb } from '@/db/client';
 import { rescheduleReminders } from '@/reminders';
 import { Page } from '@/components/Page';
 import { showAlert } from '@/components/Dialog';
-import { setGlass } from '@/components/GlassFill';
 import { Button, Group, Input } from '@/components/ui';
 import { appLanguage } from '@/i18n';
-import { getGlassEnabled } from '@/settings';
 import { applyTheme, colors, TYPE, themed } from '@/theme';
 
 // Restore the newest backup from Google Drive (section 17). Replaces everything on this phone.
@@ -61,7 +59,6 @@ export default function Restore() {
       const missingDocs = await restoreBackup(await getDb(), backup!.id, password || null, setStep);
       // The restored appearance and language apply now, not at the next start.
       applyTheme();
-      setGlass(getGlassEnabled());
       await i18n.changeLanguage(appLanguage());
       void rescheduleReminders(await getDb()).catch(() => {}); // restored reminders and texts in the restored language
       showAlert(missingDocs ? i18n.t('restore.doneMissing', { count: missingDocs }) : i18n.t('restore.done'));
@@ -105,7 +102,7 @@ export default function Restore() {
             {message}
           </Text>
         )}
-        {lookFailed && <Button kind="glass" title={t('home.retry')} onPress={retryLook} />}
+        {lookFailed && <Button kind="secondary" title={t('home.retry')} onPress={retryLook} />}
     </Page>
   );
 }

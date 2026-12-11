@@ -3,7 +3,7 @@ import { Keyboard, ScrollView, StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View } from '@/components/themeMotion';
 import { SheetFrame } from '@/components/Sheet';
-import { Button, GlassButton } from '@/components/ui';
+import { Button, RoundButton } from '@/components/ui';
 import { colors, TYPE, themed } from '@/theme';
 import { calendarDate, dateFormat, initialDate, monthDays } from '@/calendar';
 import { todayYmd } from '@/warranty';
@@ -54,12 +54,12 @@ function Calendar({ request, open, close }: { request: Request; open: boolean; c
   return <SheetFrame open={open} onClose={close} title={request.title}>
     <ScrollView style={styles.scroll} contentContainerStyle={styles.content} scrollEventThrottle={16} overScrollMode="never" showsVerticalScrollIndicator={false}>
       <View style={styles.heading}>
-        <GlassButton icon="chevron-back" label={t(mode === 'years' ? 'calendar.previousYears' : mode === 'months' ? 'calendar.previousYear' : 'calendar.previousMonth')} onPress={() => navigate(-1)} />
+        <RoundButton icon="chevron-back" label={t(mode === 'years' ? 'calendar.previousYears' : mode === 'months' ? 'calendar.previousYear' : 'calendar.previousMonth')} onPress={() => navigate(-1)} />
         <View style={styles.headingText}>
           <Pressable accessibilityRole="button" accessibilityLabel={t('calendar.chooseMonth')} onPress={() => setMode(mode === 'months' ? 'days' : 'months')}><Text numberOfLines={1} style={styles.month}>{monthName(month)}</Text></Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel={t('calendar.chooseYear')} onPress={() => setMode(mode === 'years' ? 'days' : 'years')}><Text style={styles.year}>{mode === 'years' ? `${yearPage}–${yearPage + 11}` : year}</Text></Pressable>
         </View>
-        <GlassButton icon="chevron-forward" label={t(mode === 'years' ? 'calendar.nextYears' : mode === 'months' ? 'calendar.nextYear' : 'calendar.nextMonth')} onPress={() => navigate(1)} />
+        <RoundButton icon="chevron-forward" label={t(mode === 'years' ? 'calendar.nextYears' : mode === 'months' ? 'calendar.nextYear' : 'calendar.nextMonth')} onPress={() => navigate(1)} />
       </View>
       {mode === 'days' && <>
         <View style={styles.week}>{Array.from({ length: 7 }, (_, i) => <View key={i} style={styles.cell}><Text numberOfLines={1} maxFontSizeMultiplier={1.3} style={styles.weekday}>{dateFormat(locale, { weekday: 'narrow' }).format(new Date(2026, 10, 1 + i + (mondayFirst ? 1 : 0)))}</Text></View>)}</View>
@@ -70,7 +70,7 @@ function Calendar({ request, open, close }: { request: Request; open: boolean; c
       <Text style={styles.summary}>{dateFormat(locale, { dateStyle: 'long' }).format(calendarDate(selected))}</Text>
     </ScrollView>
       <View style={styles.actions}>
-        <Button kind="glass" title={t('calendar.today')} disabled={!!request.minimum && todayYmd() < request.minimum} onPress={() => { const now = calendarDate(todayYmd()); setSelected(todayYmd()); setYear(now.getFullYear()); setMonth(now.getMonth()); setMode('days'); }} />
+        <Button kind="secondary" title={t('calendar.today')} disabled={!!request.minimum && todayYmd() < request.minimum} onPress={() => { const now = calendarDate(todayYmd()); setSelected(todayYmd()); setYear(now.getFullYear()); setMonth(now.getMonth()); setMode('days'); }} />
         <Button title={t('calendar.done')} onPress={() => { request.onPick(selected); close(); }} />
       </View>
   </SheetFrame>;
@@ -94,5 +94,5 @@ const useStyles = themed(() => StyleSheet.create({
   disabled: { color: colors.ink2, opacity: 0.35 },
   weekday: { ...TYPE.foot, color: colors.ink2 },
   summary: { ...TYPE.sub, color: colors.ink2, textAlign: 'center', marginVertical: 8 },
-  actions: { paddingHorizontal: 16, paddingBottom: 16, flexDirection: 'row', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 },
+  actions: { paddingHorizontal: 16, flexDirection: 'row', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 },
 }));

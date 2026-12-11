@@ -192,3 +192,37 @@ test('scan regexes keep their matches and stay linear on hostile text', () => {
   assertFast('From line spaces', scan(`From: a${hostile(' ')}b`));
   assertFast('seller name spaces', scan(`Eladó: a${hostile(' ')}b`));
 });
+
+test('parseScanText reads a till receipt: unlabelled product row and the total', () => {
+  const found = parseScanText('MEDIA MARKT SATURN Kft.\nSAMSUNG UE55CU7172 TV  149 990 Ft\nHDMI KÁBEL 2M  3 990 Ft\nÖSSZESEN:  153 980 Ft\nBankkártya  153 980 Ft\n2026.11.20 14:32\nNYUGTASZÁM: 0123/00045', '2026-12-11');
+  assert.equal(found.productName, 'SAMSUNG UE55CU7172 TV');
+  assert.equal(found.price, 153980);
+  assert.equal(found.orderNumber, '0123/00045');
+});
+
+test('parseScanText reads an English invoice: day-month-year date, leading currency, no capacity as serial', () => {
+  const found = parseScanText('Amazon.de\nInvoice\nInvoice date 3 November 2026\nDescription Qty Unit price Total\nAnker 737 Power Bank 24000mAh 1 €89.99 €89.99\nShipping €0.00\nTotal €89.99', '2026-12-11');
+  assert.equal(found.productName, 'Anker 737 Power Bank 24000mAh');
+  assert.equal(found.purchaseDate, '2026-11-03');
+  assert.equal(found.price, 89.99);
+  assert.deepEqual(found.serialNumbers, []);
+});
+
+test('the invoice number is not a serial, and net totals are not the price', () => {
+  const found = parseScanText('Sorszám: E-2026-1234\nNettó összesen: 31 488 Ft\nÁFA összesen: 8 502 Ft\nFizetendő: 39 990 Ft', '2026-12-11');
+  assert.equal(found.orderNumber, 'E-2026-1234');
+  assert.deepEqual(found.serialNumbers, []);
+  assert.equal(found.price, 39990);
+});
+
+test('a warranty card gives the store without its label and the factory number as serial', () => {
+  const found = parseScanText('Gyártási szám: 4242005123456\nForgalmazó neve: Euronics Műszaki Kft.', '2026-12-11');
+  assert.equal(found.storeName, 'Euronics Műszaki Kft.');
+  assert.equal(found.serialNumber, '4242005123456');
+});
+
+test('total and payment rows are recognised when OCR drops the accents', () => {
+  const found = parseScanText('SAMSUNG UE55CU7172 TV  149 990 Ft\nHDMI KABEL 2M  3 990 Ft\nOSSZESEN:  153 980 Ft\nBankkartya  153 980 Ft', '2026-12-11');
+  assert.equal(found.productName, 'SAMSUNG UE55CU7172 TV');
+  assert.equal(found.price, 153980);
+});

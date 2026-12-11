@@ -84,11 +84,11 @@ export default function ProductTools() {
           {links.replacements.map(item => relatedRow(item, t('productTools.replacedBy')))}
           {!links.original && !links.replacements.length && <Text style={styles.empty}>{t('productTools.noHistory')}</Text>}
         </Group>
-        {(links.original || links.replacements.length > 0) && <Button kind="glass" style={styles.unlink} title={t('productTools.unlink')} onPress={unlink} disabled={busy} />}
+        {(links.original || links.replacements.length > 0) && <Button kind="secondary" style={styles.unlink} title={t('productTools.unlink')} onPress={unlink} disabled={busy} />}
         <Text style={styles.note}>{t('productTools.historyHint')}</Text>
         <View style={styles.actions}>
           <Button title={t('productTools.link')} icon="link-outline" onPress={() => void chooseReplacement()} disabled={busy} />
-          <Button kind="glass" title={t('productTools.add')} icon="add" onPress={() => router.push({ pathname: '/warranty/edit', params: { replacementFor: String(w.id) } })} disabled={busy} />
+          <Button kind="secondary" title={t('productTools.add')} icon="add" onPress={() => router.push({ pathname: '/warranty/edit', params: { replacementFor: String(w.id) } })} disabled={busy} />
         </View>
       </>}
     </Page>

@@ -4,9 +4,8 @@ import { Animated, ScrollView, StyleSheet, useWindowDimensions } from 'react-nat
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 import AppIcon, { type IconName } from '@/components/Icon';
-import { glass, reduceMotion, useGlassPress } from '@/components/ui';
-import { GlassFill } from '@/components/GlassFill';
-import { colors, CONTROL_H, isDarkNow, TYPE, themed } from '@/theme';
+import { reduceMotion } from '@/components/ui';
+import { colors, CONTROL_H, TYPE, themed } from '@/theme';
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
 
@@ -20,40 +19,25 @@ export function usePinKeySize() {
 
 function PinKey({ size, label, onPress, disabled, children, plain, testID }: { size: number; label: string; onPress: () => void; disabled?: boolean; children: ReactNode; plain?: boolean; testID?: string }) {
   const styles = useStyles();
-  // Interactive glass: swells, lights up under the finger and settles on the bouncy spring (useGlassPress).
-  const press = useGlassPress();
   return (
-    <Animated.View style={[{ transform: [{ scale: press.scale }] }, disabled && styles.disabled]}>
-      <Pressable
-        testID={testID}
-        style={({ pressed }) => [
-          styles.key,
-          { width: size, height: size, borderRadius: size / 2 },
-          !plain && glass(),
-          plain && pressed && { backgroundColor: colors.select },
-        ]}
-        onPress={onPress}
-        onPressIn={press.onPressIn}
-        onPressOut={press.onPressOut}
-        disabled={disabled}
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        accessibilityState={{ disabled: !!disabled }}
-      >
-        {plain ? (
-          <>
-            {children}
-            {press.touch /* measures the key, so the swell stays SWELL dp */}
-          </>
-        ) : (
-          <GlassFill radius={size / 2} sheen={false} style={styles.key}>
-            {press.light}
-            {children}
-            {press.touch}
-          </GlassFill>
-        )}
-      </Pressable>
-    </Animated.View>
+    <Pressable
+      pressScale={0.94}
+      testID={testID}
+      style={({ pressed }) => [
+        styles.key,
+        { width: size, height: size, borderRadius: size / 2 },
+        !plain && { backgroundColor: colors.card },
+        pressed && { backgroundColor: colors.select },
+        disabled && styles.disabled,
+      ]}
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: !!disabled }}
+    >
+      {children}
+    </Pressable>
   );
 }
 
@@ -135,23 +119,15 @@ export function PinLayout({ icon, title, message, error, pad, footer, top = 0, s
   const compact = usableHeight / Math.max(1, fontScale) < 650;
   return (
     <View style={styles.screen}>
-      {/* Stands in for the blurred wallpaper behind the system passcode: the glass keys get colour to refract,
-          and a dark screen that is not flat black is less likely to be dimmed by the phone. */}
-      <View pointerEvents="none" style={styles.backdrop} />
       <ScrollView style={styles.scroll} contentContainerStyle={[styles.content, { justifyContent: compact ? 'flex-start' : 'center', gap: compact ? 16 : 24, paddingTop: top + 16, paddingBottom: insets.bottom + 24 }]} bounces={false} overScrollMode="never">
         <View style={styles.head}>
           {/* Decorative: short phones drop it so the keys and the button fit without scrolling. */}
           {!compact && (
             <View
-              style={[
-                styles.tile,
-                glass(),
-              ]}
+              style={styles.tile}
               importantForAccessibility="no-hide-descendants"
             >
-              <GlassFill radius={22} sheen={false} style={styles.key}>
                 <AppIcon name={icon} size={28} color={colors.tint} />
-              </GlassFill>
             </View>
           )}
           {!compact && <Text style={styles.brand}>Warrantly</Text>}
@@ -177,17 +153,11 @@ export function PinLayout({ icon, title, message, error, pad, footer, top = 0, s
 
 const useStyles = themed(() => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
-  backdrop: {
-    ...StyleSheet.absoluteFill,
-    backgroundImage: isDarkNow()
-      ? `radial-gradient(130% 55% at 50% 0%, ${colors.tint}66, transparent 75%), radial-gradient(120% 50% at 50% 100%, ${colors.tint}40, transparent 75%)`
-      : `radial-gradient(130% 55% at 50% 0%, ${colors.tint}38, transparent 75%), radial-gradient(120% 50% at 50% 100%, ${colors.tint}24, transparent 75%)`,
-  },
   scroll: { flex: 1 },
   content: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 20, gap: 24 },
   pad: { alignItems: 'center' },
   head: { alignItems: 'center', gap: 8, maxWidth: 312, width: '100%' },
-  tile: { width: 64, height: 64, borderRadius: 22, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
+  tile: { width: 64, height: 64, borderRadius: 22, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
   brand: { ...TYPE.cap, fontWeight: '500', color: colors.ink2 },
   title: { fontSize: 24, lineHeight: 30, fontWeight: '600', letterSpacing: -0.4, color: colors.ink, textAlign: 'center', textAlignVertical: 'center' },
   message: { ...TYPE.sub, color: colors.ink2, textAlign: 'center', maxWidth: 288 },

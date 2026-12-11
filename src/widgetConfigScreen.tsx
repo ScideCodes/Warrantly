@@ -54,7 +54,7 @@ export function WidgetConfigScreen({ widgetInfo, renderWidget, setResult }: Widg
           </Group>
           <View style={styles.buttons}>
             <Button title={t('widgetConfig.done')} onPress={save} />
-            <Button kind="glass" title={t('detail.cancel')} onPress={() => setResult('cancel')} />
+            <Button kind="secondary" title={t('detail.cancel')} onPress={() => setResult('cancel')} />
           </View>
         </ScrollView>
       </SafeAreaView>

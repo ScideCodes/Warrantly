@@ -16,3 +16,10 @@ android {
     abortOnError false
   }
 }
+
+dependencies {
+  // The same recognizer expo-text-extractor ships, for line positions.
+  implementation 'com.google.android.gms:play-services-mlkit-text-recognition:19.0.1'
+  // Gemini Nano (Nano.kt). It needs Android 8; the manifest lets the app keep older phones, which skip it.
+  implementation 'com.google.mlkit:genai-prompt:1.0.0'
+}

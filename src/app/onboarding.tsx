@@ -43,7 +43,7 @@ export default function Onboarding() {
           </View>
           <View style={styles.choices}>
             <Button title={t('onboarding.setUpPin')} onPress={() => finish(true)} />
-            <Button kind="glass" title={t('onboarding.later')} onPress={() => finish(false)} />
+            <Button kind="secondary" title={t('onboarding.later')} onPress={() => finish(false)} />
           </View>
         </ScrollView>
       </SafeAreaView>

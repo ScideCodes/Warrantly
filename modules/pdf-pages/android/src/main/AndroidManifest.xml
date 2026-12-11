@@ -1,2 +1,4 @@
-<manifest>
+<manifest xmlns:tools="http://schemas.android.com/tools">
+    <!-- Gemini Nano's libraries need Android 8; Nano.kt checks before touching them. -->
+    <uses-sdk tools:overrideLibrary="com.google.mlkit.genai.prompt, com.google.mlkit.genai.common" />
 </manifest>

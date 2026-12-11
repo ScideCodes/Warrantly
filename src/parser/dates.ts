@@ -13,18 +13,26 @@ const MONTHS: Record<string, number> = {
 const ymd = (y: number, m: number, d: number) =>
   y >= 2000 && isValidYmd(`${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`) ? `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}` : null;
 
-// Prefer a labeled purchase/receipt date, skip deadlines and expiry dates, then use the
-// first valid past date. Email parsing requires a label; scanned receipts may be unlabeled.
-export function findDate(text: string, today: string, labeledOnly = false): string | null {
+// Every date written in the text, with where it starts.
+function allDates(text: string): { date: string | null; at: number }[] {
   const found: { date: string | null; at: number }[] = [];
   for (const m of text.matchAll(/\b(20\d{2})\s*[.\-/]\s*(\d{1,2})\s*[.\-/]\s*(\d{1,2})\b/g)) found.push({ date: ymd(+m[1], +m[2], +m[3]), at: m.index });
   for (const m of text.matchAll(/\b(\d{1,2})\s*[./]\s*(\d{1,2})\s*[./]\s*(20\d{2})\b/g)) found.push({ date: ymd(+m[3], +m[2], +m[1]), at: m.index });
   for (const m of text.matchAll(/\b([A-Za-zÁÉÍÓÖŐÚÜŰáéíóöőúüű]{3,10})\.?\s+(\d{1,2}),?\s+(20\d{2})\b/g)) found.push({ date: ymd(+m[3], MONTHS[m[1].toLowerCase()] ?? 0, +m[2]), at: m.index });
   for (const m of text.matchAll(/\b(20\d{2})\.\s*([a-záéíóöőúüű]{3,10})\.?\s*(\d{1,2})\b/gi)) found.push({ date: ymd(+m[1], MONTHS[m[2].toLowerCase()] ?? 0, +m[3]), at: m.index });
+  // "3 November 2026", "15. január 2026"
+  for (const m of text.matchAll(/\b(\d{1,2})\.?\s+([A-Za-zÁÉÍÓÖŐÚÜŰáéíóöőúüű]{3,10})\.?,?\s+(20\d{2})\b/g)) found.push({ date: ymd(+m[3], MONTHS[m[2].toLowerCase()] ?? 0, +m[1]), at: m.index });
+  return found;
+}
+
+// Prefer a labeled purchase/receipt date, skip deadlines and expiry dates, then use the
+// first valid past date. Email parsing requires a label; scanned receipts may be unlabeled.
+export function findDate(text: string, today: string, labeledOnly = false): string | null {
+  const found = allDates(text);
   return found.map(f => {
     const prefix = text.slice(Math.max(0, f.at - 80), f.at);
     const excluded = /(?:payment due|due date|pay by|warranty (?:ends|expires)|expiry(?: date)?|expiration(?: date)?|delivery date|fizetési határidő|garancia vége|jótállás vége|lejárat(?: dátuma)?|szállítás dátuma)\s*[:：-]?\s*$/i.test(prefix);
-    const labeled = /(?:purchase date|order date|date of purchase|purchased on|vásárlás(?: dátuma| időpontja)?|rendelés dátuma|teljesítés(?: dátuma)?|kelt|dátum|date)\s*[:：-]?\s*$/i.test(prefix);
+    const labeled = /(?:purchase date|order date|invoice date|számla kelte|date of purchase|purchased on|vásárlás(?: dátuma| időpontja)?|rendelés dátuma|teljesítés(?: dátuma)?|kelt|dátum|date)\s*[:：-]?\s*$/i.test(prefix);
     return { ...f, excluded, labeled };
   }).filter(f => f.date && f.date <= today && !f.excluded && (!labeledOnly || f.labeled))
     .sort((a, b) => Number(b.labeled) - Number(a.labeled) || a.at - b.at)[0]?.date ?? null;
@@ -32,12 +40,7 @@ export function findDate(text: string, today: string, labeledOnly = false): stri
 
 // Labeled start/delivery date for warranties (e.g. installation, delivery, activation).
 export function findWarrantyStartDate(text: string, today: string): string | null {
-  const found: { date: string | null; at: number }[] = [];
-  for (const m of text.matchAll(/\b(20\d{2})\s*[.\-/]\s*(\d{1,2})\s*[.\-/]\s*(\d{1,2})\b/g)) found.push({ date: ymd(+m[1], +m[2], +m[3]), at: m.index });
-  for (const m of text.matchAll(/\b(\d{1,2})\s*[./]\s*(\d{1,2})\s*[./]\s*(20\d{2})\b/g)) found.push({ date: ymd(+m[3], +m[2], +m[1]), at: m.index });
-  for (const m of text.matchAll(/\b([A-Za-zÁÉÍÓÖŐÚÜŰáéíóöőúüű]{3,10})\.?\s+(\d{1,2}),?\s+(20\d{2})\b/g)) found.push({ date: ymd(+m[3], MONTHS[m[1].toLowerCase()] ?? 0, +m[2]), at: m.index });
-  for (const m of text.matchAll(/\b(20\d{2})\.\s*([a-záéíóöőúüű]{3,10})\.?\s*(\d{1,2})\b/gi)) found.push({ date: ymd(+m[1], MONTHS[m[2].toLowerCase()] ?? 0, +m[3]), at: m.index });
-
+  const found = allDates(text);
   return found.map(f => {
     const prefix = text.slice(Math.max(0, f.at - 100), f.at);
     const labeled = /(?:garancia\s*kezdete|jótállás\s*kezdete|érvényesség\s*kezdete|kezdete|start\s*date|warranty\s*start|(?:beüzemelés|üzembe\s*helyezés|átvétel|teljesítés|delivery|szállítás)(?:\s*dátuma|\s*időpontja|\s*napja|\s*date)?)\s*[:：-]?\s*$/i.test(prefix);

@@ -144,3 +144,20 @@ test('incomplete serial labels block saving only for selected products and are n
   assert.deepEqual(correctedChoices(draft.products), { mouse: { name: 'Mouse', months: '12' } });
   db.raw.close();
 });
+
+test('a till receipt fills the product and price, and saves them', async () => {
+  const receipt = 'MEDIA MARKT SATURN Kft.\nSAMSUNG UE55CU7172 TV  149 990 Ft\nÖSSZESEN:  149 990 Ft\n2026.11.20 14:32';
+  const draft = reviewDraft(receipt, '2026-12-11');
+  assert.deepEqual([draft.products[0].name, draft.products[0].price, draft.products[0].currency], ['SAMSUNG UE55CU7172 TV', '149990', 'HUF']);
+  draft.products[0].months = '24';
+  const db = nodeDb(); await migrate(db);
+  await addInbox(db, { local_path: 'till.pdf', filename: 'till.pdf', text: receipt, source_key: 'till' });
+  await saveReviewedImport(db, (await listInbox(db))[0].id, draft);
+  const [row] = await listWarranties(db, 'complete');
+  assert.deepEqual([row.price, row.currency], [149990, 'HUF']);
+});
+
+test('a total is not spread over several products', () => {
+  const draft = reviewDraft(`${text}\nTotal 90 EUR`, '2026-11-14');
+  assert.deepEqual(draft.products.map(p => p.price), [undefined, undefined]);
+});

@@ -29,7 +29,6 @@ import { getUsername, getLanguageSetting, getThemeSetting, setLanguageSetting, s
 import { updateWidget, widgetShowsNames } from '@/widget';
 import { Page } from '@/components/Page';
 import { showAlert } from '@/components/Dialog';
-import { setGlass, useGlassEnabled } from '@/components/GlassFill';
 import { Button, Group, IconTile, Input, Row, SectionHeader, Segmented, Switch, TILE } from '@/components/ui';
 import { applyTheme, colors, RADIUS, ROW_X, TYPE, themed, useRoom } from '@/theme';
 import { ALL_GROUPS, reminderSummary, todayYmd, type ReminderGroup } from '@/warranty';
@@ -58,7 +57,6 @@ export default function Settings() {
   const [defaultCurrency, setDefaultCurrencyState] = useState(getDefaultCurrency);
   const currencyMenu = useRef<SheetControl>(null);
   const [theme, setTheme] = useState(getThemeSetting);
-  const glassOn = useGlassEnabled();
   const [density, setDensityState] = useState<Density>(getDensity);
   const [groups, setGroups] = useState(getReminderGroups);
   const [calendarOn, setCalendarOn] = useState(getCalendarSync);
@@ -413,7 +411,7 @@ export default function Settings() {
                 accessibilityLabel={t('settings.editName')} autoCapitalize="words" returnKeyType="done" onSubmitEditing={saveName} />
             </View>
             <View style={styles.nameButtons}>
-              <Button title={t('detail.cancel')} kind="glass" style={styles.nameButton} onPress={() => setEditingName(false)} />
+              <Button title={t('detail.cancel')} kind="secondary" style={styles.nameButton} onPress={() => setEditingName(false)} />
               <Button title={t('collections.save')} style={styles.nameButton} onPress={saveName} disabled={!draftName.trim()} />
             </View>
           </>
@@ -497,7 +495,6 @@ export default function Settings() {
             theme,
             chooseTheme,
           )}
-          {row('water-outline', TILE.blue, t('settings.glass'), null, glassOn, setGlass)}
           {choices(
             'list-outline',
             TILE.teal,
@@ -552,7 +549,7 @@ export default function Settings() {
                         ? t('backup.last', { date: new Date(lastBackup).toLocaleString(i18n.language) })
                         : t('backup.never')}
                 </Text>
-                <Button kind="glass" title={t('backup.now')} onPress={backupNow} busy={backupBusy} />
+                <Button kind="secondary" title={t('backup.now')} onPress={backupNow} busy={backupBusy} />
               </Row>
             </>
           )}

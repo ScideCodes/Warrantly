@@ -58,7 +58,7 @@ export default function Duplicates() {
       <Text style={styles.meta}>{formatDate(w.purchase_date, i18n.language)}</Text>
       {w.order_number ? <Text style={styles.meta} numberOfLines={1}>{t('dups.order', { value: w.order_number })}</Text> : null}
       <Text style={styles.meta}>{t('dups.docs', { count: docs })}</Text>
-      <Button kind="glass" title={t('dups.keepThis')} onPress={() => keep(w, other)} accessibilityLabel={`${t('dups.keepThis')}: ${displayName(t, w)}`} />
+      <Button kind="secondary" title={t('dups.keepThis')} onPress={() => keep(w, other)} accessibilityLabel={`${t('dups.keepThis')}: ${displayName(t, w)}`} />
     </View>
   );
 
@@ -78,7 +78,7 @@ export default function Duplicates() {
             {side(p.a, p.docs[0], p.b)}
             {side(p.b, p.docs[1], p.a)}
           </View>
-          <Button kind="glass" title={t('dups.notSame')} onPress={() => void notSame(p.a, p.b)} />
+          <Button kind="secondary" title={t('dups.notSame')} onPress={() => void notSame(p.a, p.b)} />
         </Group>
       )}
     />

@@ -1,5 +1,5 @@
 import { Text, View } from '@/components/themeMotion';
-import { Button, GlassButton, Input } from '@/components/ui';
+import { Button, RoundButton, Input } from '@/components/ui';
 import { colors, TYPE, useRoom } from '@/theme';
 import { MAX_SERIALS, type SerialEntry } from '@/serialNumbers';
 import { useTranslation } from 'react-i18next';
@@ -21,12 +21,12 @@ export default function SerialNumbersEditor({ entries, onChange, onScan, disable
       <View style={{ flexDirection: inline ? 'row' : 'column', gap: 8, alignItems: inline ? 'center' : 'stretch' }}>
         <Input style={[inline ? { flex: 1, minWidth: 0 } : undefined, { fontVariant: ['tabular-nums'] }]} value={entry.value} onChangeText={value => change(index, 'value', value)} placeholder={t('serials.number', { n: index + 1 })} accessibilityLabel={t('serials.number', { n: index + 1 })} editable={!disabled} maxLength={120} autoCorrect={false} autoCapitalize="characters" />
         <View style={{ flexDirection: 'row', gap: 8, justifyContent: 'flex-end' }}>
-          <GlassButton icon="barcode-outline" label={t('serials.scan', { n: index + 1 })} onPress={() => onScan(index)} disabled={disabled} />
-          <GlassButton icon="trash-outline" label={t('serials.remove', { n: index + 1 })} onPress={() => onChange(entries.length > 1 ? entries.filter((_, i) => i !== index) : [{ label: '', value: '' }])} disabled={disabled || (entries.length === 1 && !entry.label && !entry.value)} />
+          <RoundButton icon="barcode-outline" label={t('serials.scan', { n: index + 1 })} onPress={() => onScan(index)} disabled={disabled} />
+          <RoundButton icon="trash-outline" label={t('serials.remove', { n: index + 1 })} onPress={() => onChange(entries.length > 1 ? entries.filter((_, i) => i !== index) : [{ label: '', value: '' }])} disabled={disabled || (entries.length === 1 && !entry.label && !entry.value)} />
         </View>
       </View>
       {showErrors && !!entry.label.trim() && !entry.value.trim() && <Text style={{ ...TYPE.foot, color: colors.bad }} accessibilityRole="alert">{t('serials.required')}</Text>}
     </View>)}
-    <Button kind="glass" icon="add" title={t('serials.add')} onPress={() => onChange([...entries, { label: '', value: '' }])} disabled={disabled || entries.length >= MAX_SERIALS} />
+    <Button kind="secondary" icon="add" title={t('serials.add')} onPress={() => onChange([...entries, { label: '', value: '' }])} disabled={disabled || entries.length >= MAX_SERIALS} />
   </View>;
 }

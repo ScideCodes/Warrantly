@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { extractTextFromImage } from 'expo-text-extractor';
+import { readImageText } from '@/ocr';
 import PdfPages from '../modules/pdf-pages';
 import { getDb } from '@/db/client';
 import { cleanDocText, indexCounts, saveDocText, unindexedDocuments } from '@/db/features.ts';
@@ -8,7 +8,7 @@ import { plain } from '@/warranty';
 import { IndexCancelled, readPdfText } from './pdfText';
 
 // Document text search (shortlist 8): each stored file is read once on the phone (Android's PdfRenderer for
-// the pages, ML Kit text recognition through expo-text-extractor), in small batches after the list has shown,
+// the pages, ML Kit text recognition), in small batches after the list has shown,
 // never while scrolling or typing. The original file is never changed. Text is stored plain (lower case, no
 // accents) in doc_text; files that are gone are cleaned out. A file that cannot be read is marked failed and
 // only tried again on request.
@@ -35,7 +35,7 @@ export async function saveKnownText(localPath: string, text: string): Promise<vo
 async function readFile(localPath: string): Promise<string> {
   return readPdfText(
     (first, count) => PdfPages.renderForText(documentUri(localPath), WIDTH, first, count),
-    extractTextFromImage,
+    readImageText,
     () => cancelled,
   );
 }

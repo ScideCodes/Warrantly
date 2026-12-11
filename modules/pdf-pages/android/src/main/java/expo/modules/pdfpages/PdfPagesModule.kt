@@ -7,6 +7,11 @@ import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.util.Base64
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import expo.modules.kotlin.Promise
+import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.ByteArrayOutputStream
@@ -88,6 +93,25 @@ class PdfPagesModule : Module() {
       BitmapFactory.decodeFile(file.path, opts)
       mapOf("uri" to Uri.fromFile(file).toString(), "width" to opts.outWidth, "height" to opts.outHeight)
     }
+
+    // Text recognition with each line's position, so the app can rebuild the printed rows.
+    AsyncFunction("recognizeLines") { uri: String, promise: Promise ->
+      val context = appContext.reactContext ?: throw Exception("Android context is not available")
+      val image = InputImage.fromFilePath(context, Uri.parse(uri))
+      val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+      recognizer.process(image)
+        .addOnSuccessListener { result ->
+          promise.resolve(result.textBlocks.flatMap { it.lines }.mapNotNull { line ->
+            line.boundingBox?.let { box ->
+              mapOf("text" to line.text, "left" to box.left, "top" to box.top, "right" to box.right, "bottom" to box.bottom)
+            }
+          })
+        }
+        .addOnFailureListener { promise.reject("ERR_TEXT", it.message, it) }
+        .addOnCompleteListener { recognizer.close() }
+    }
+
+    AsyncFunction("askNano") Coroutine { prompt: String -> Nano.ask(prompt) }
 
     // At most `count` pages from `first`, as JPEGs for text recognition; the folder is replaced each call.
     AsyncFunction("renderForText") { fileUri: String, width: Int, first: Int, count: Int ->

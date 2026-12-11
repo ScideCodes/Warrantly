@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 import { goBack } from '@/nav';
 import { BAR_H, colors, gutter, isDarkNow, MAX_WIDTH, TYPE, themed } from '@/theme';
-import { GlassButton } from '@/components/ui';
+import { RoundButton } from '@/components/ui';
 import Reanimated from 'react-native-reanimated';
 
 // The page shell of every screen: floating glass buttons over a soft scroll edge, a compact title that
@@ -45,8 +45,8 @@ export function NavBar({ title, t, back = true, leading, trailing }: { title?: s
   const sideWidth = Math.max(44, leadingWidth, trailingWidth);
   const show = t ?? ALWAYS;
   const solid = BAR_H + insets.top - 4;
-  const lightEdge = { ...StyleSheet.absoluteFill, backgroundImage: edgeGradient('242,242,247', solid) };
-  const darkEdge = { ...StyleSheet.absoluteFill, backgroundImage: edgeGradient('0,0,0', solid) };
+  const lightEdge = { ...StyleSheet.absoluteFill, backgroundImage: edgeGradient('238,240,244', solid) };
+  const darkEdge = { ...StyleSheet.absoluteFill, backgroundImage: edgeGradient('14,15,19', solid) };
   const titleOpacity = show.interpolate({ inputRange: [0.55, 0.95], outputRange: [0, 1], extrapolate: 'clamp' });
   return (
     <View style={[styles.bar, { height: BAR_H + insets.top, paddingTop: insets.top }]} pointerEvents="box-none">
@@ -57,10 +57,13 @@ export function NavBar({ title, t, back = true, leading, trailing }: { title?: s
       </Animated.View>
       <View style={[styles.barIn, { paddingHorizontal: gutter(width) }]} pointerEvents="box-none">
         <View style={[styles.side, { minWidth: sideWidth }]}>
-          <View style={styles.sideContent} onLayout={(e) => setLeadingWidth(e.nativeEvent.layout.width)}>{leading ?? (back && <GlassButton icon="chevron-back" size={22} label={tr('nav.back')} onPress={goBack} testID="nav-back" />)}</View>
+          <View style={styles.sideContent} onLayout={(e) => setLeadingWidth(e.nativeEvent.layout.width)}>{leading ?? (back && <RoundButton icon="chevron-back" size={22} label={tr('nav.back')} onPress={goBack} testID="nav-back" />)}</View>
         </View>
         <Animated.Text
-          style={[styles.title, { opacity: titleOpacity, transform: [{ translateY: titleOpacity.interpolate({ inputRange: [0, 1], outputRange: [4, 0] }) }] }]}
+          // A fresh text node when switching to a fixed title (a page that was loading): the native driver would
+          // otherwise leave the old scroll-driven opacity of 0 on it.
+          key={t ? 'scroll' : 'fixed'}
+          style={[styles.title, t && { opacity: titleOpacity, transform: [{ translateY: titleOpacity.interpolate({ inputRange: [0, 1], outputRange: [4, 0] }) }] }]}
           numberOfLines={1}
           importantForAccessibility="no" // the large title below is the heading
         >
@@ -87,10 +90,10 @@ export function LargeTitle({ title, lead, onLayout }: { title: string; lead?: st
 }
 
 // `head` replaces the large title (the detail screen's hero); the compact title still fades in past it.
-type PageProps = ScrollViewProps & { title: string; lead?: string; head?: ReactNode; back?: boolean; trailing?: ReactNode; children: ReactNode; footer?: ReactNode };
+type PageProps = ScrollViewProps & { title: string; lead?: string; head?: ReactNode; back?: boolean; compact?: boolean; leading?: ReactNode; trailing?: ReactNode; children: ReactNode; footer?: ReactNode };
 
 // A scrolling page. `footer` stays fixed under the scroll area (save buttons, the viewer's actions).
-export const Page = forwardRef<ComponentRef<typeof ScrollView>, PageProps>(function Page({ title, lead, head, back, trailing, children, footer, contentContainerStyle, ...scroll }, ref) {
+export const Page = forwardRef<ComponentRef<typeof ScrollView>, PageProps>(function Page({ title, lead, head, back, compact, leading, trailing, children, footer, contentContainerStyle, ...scroll }, ref) {
   const styles = useStyles();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
@@ -107,14 +110,14 @@ export const Page = forwardRef<ComponentRef<typeof ScrollView>, PageProps>(funct
         removeClippedSubviews={Platform.OS === 'android'}
         keyboardShouldPersistTaps="handled"
         {...scroll}
-        contentContainerStyle={[{ maxWidth: MAX_WIDTH, width: '100%', alignSelf: 'center', paddingTop: insets.top + BAR_H, paddingHorizontal: gutter(width), paddingBottom: (footer ? 0 : insets.bottom + dock) + 32 }, contentContainerStyle]}
+        contentContainerStyle={[{ maxWidth: MAX_WIDTH, width: '100%', alignSelf: 'center', paddingTop: insets.top + (dock && !trailing && !back ? 16 : BAR_H), paddingHorizontal: gutter(width), paddingBottom: (footer ? 0 : insets.bottom + dock) + 32 }, contentContainerStyle]}
       >
-        {head ? <View onLayout={(e) => edge.onTitleLayout(e.nativeEvent.layout.height)}>{head}</View> : <LargeTitle title={title} lead={lead} onLayout={edge.onTitleLayout} />}
+        {head ? <View onLayout={(e) => edge.onTitleLayout(e.nativeEvent.layout.height)}>{head}</View> : compact ? null : <LargeTitle title={title} lead={lead} onLayout={edge.onTitleLayout} />}
         {children}
       </Animated.ScrollView>
       {footer ? <View style={[styles.footer, { paddingBottom: insets.bottom + dock + 12, paddingHorizontal: gutter(width) }]}>{footer}</View> : null}
       </KeyboardAvoidingView>
-      <NavBar title={title} t={edge.t} back={back ?? !dock} trailing={trailing} />
+      <NavBar title={title} t={compact ? undefined : edge.t} back={back ?? !dock} leading={leading} trailing={trailing} />
     </View>
   );
 });
@@ -128,7 +131,7 @@ const useStyles = themed(() => StyleSheet.create({
   side: { flex: 1, flexDirection: 'row', alignItems: 'center', minWidth: 44 },
   trail: { justifyContent: 'flex-end', gap: 8 },
   sideContent: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  title: { ...TYPE.bar, color: colors.ink, textAlign: 'center', flexShrink: 1, maxWidth: '50%' },
+  title: { ...TYPE.bar, fontFamily: 'Sora_700Bold', fontWeight: 'normal', color: colors.ink, textAlign: 'center', flexShrink: 1, maxWidth: '50%' },
   head: { paddingTop: 4, paddingBottom: 8 },
   large: { ...TYPE.large, color: colors.ink },
   lead: { ...TYPE.sub, color: colors.ink2, marginTop: 2 },

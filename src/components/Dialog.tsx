@@ -4,7 +4,6 @@ import { Animated, BackHandler, Easing, Modal, ScrollView, StyleSheet, useWindow
 import i18n from '@/i18n';
 import { colors, EASE, TYPE, themed, wordWidth } from '@/theme';
 import { reduceMotion } from '@/components/ui';
-import { GlassFill } from '@/components/GlassFill';
 import { isSheetOpen } from '@/components/Sheet';
 import { isLocked, useLocked } from '@/lock/gate';
 
@@ -85,7 +84,7 @@ export function DialogHost() {
           accessibilityViewIsModal
           accessibilityRole="alert"
         >
-          <GlassFill flow radius={34} solid={overSheet} style={styles.shrink}>
+          <View style={styles.panel}>
             <ScrollView bounces={false} contentContainerStyle={styles.content}>
               <View style={styles.copy}>
                 <Text style={styles.title} accessibilityRole="header">
@@ -115,7 +114,7 @@ export function DialogHost() {
                 })}
               </View>
             </ScrollView>
-          </GlassFill>
+          </View>
         </Animated.View>
       </View>
     </View>
@@ -133,8 +132,8 @@ const useStyles = themed(() => StyleSheet.create({
   overlay: { ...StyleSheet.absoluteFill, zIndex: 1000, elevation: 1000 },
   scrim: { ...StyleSheet.absoluteFill, backgroundColor: colors.dim },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 16 },
-  alert: { maxHeight: '100%', borderRadius: 34, boxShadow: `${colors.glassEdge}, 0 16px 48px rgba(0,0,0,0.18)` },
-  shrink: { flexShrink: 1 },
+  alert: { maxHeight: '100%', borderRadius: 38, boxShadow: '0 16px 48px rgba(0,0,0,0.18)' },
+  panel: { flexShrink: 1, borderRadius: 38, overflow: 'hidden', backgroundColor: colors.card },
   content: { padding: 14 },
   copy: { paddingTop: 12, paddingHorizontal: 10, paddingBottom: 18 },
   title: { ...TYPE.headline, letterSpacing: -0.26, color: colors.ink, textAlign: 'center' },

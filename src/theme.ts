@@ -34,9 +34,6 @@ export function themed<T>(make: () => T): () => T {
   };
 }
 
-// The reference's sheen on glass: a soft light from the top left (`::after`, ios.css line 145).
-export const SHEEN = 'radial-gradient(120% 90% at 25% 0%, rgba(255,255,255,0.5), transparent 55%)';
-
 // Type ramp: the reference's (ios.css lines 34-43) for the titles and section headers that give a screen its
 // hierarchy; body text and everything inside rows is one step more compact for phones (iOS point sizes copied
 // 1:1 read about 6 % larger on Android at the same dp; body 16 is Material's body size). Letter spacing is the reference's em value times the size.
@@ -49,14 +46,14 @@ const t = (fontSize: number, lineHeight: number, fontWeight: TextStyle['fontWeig
   letterSpacing: Math.round(em * fontSize * 100) / 100,
 });
 export const TYPE = {
-  large: t(34, 41, '700', 0.011),
+  large: t(28, 35, '700', -0.025),
   title2: t(22, 28, '700', 0.015),
   title3: t(20, 25, '600'),
-  section: t(20, 25, '600', -0.022),
+  section: t(14, 19, '700'),
   headline: t(16, 21, '600', -0.0255),
   body: t(16, 21, '400', -0.0255),
-  button: t(16, 21, '500', -0.0255),
-  bar: t(15, 20, '600', -0.015),
+  button: t(15, 20, '700'),
+  bar: t(16, 21, '700'),
   sub: t(14, 19, '400', -0.015),
   foot: t(13, 17, '400', -0.005),
   cap: t(12, 15, '400'),
@@ -66,15 +63,15 @@ export const TYPE = {
 
 // Geometry (dp), compact density. Page margin 16 on phones, 20 from 600 (tablets). Rows keep a 44dp minimum
 // (the touch target); padding, not fixed heights, sets their size, so larger text grows them naturally.
-export const gutter = (width: number) => (width < 600 ? 16 : 20);
-export const RADIUS = 26; // grouped card (the reference's value: rounded shapes are part of the look)
-export const ROW_H = 46; // one-line row
+export const gutter = (width: number) => (width < 600 ? 20 : 24);
+export const RADIUS = 20; // grouped card (the reference's value: rounded shapes are part of the look)
+export const ROW_H = 56; // one-line row
 export const ROW_PAD = 11; // row padding above and below its text
 export const ROW_X = 16; // row inset
 export const SEP_ICON = 59; // separator start after a 29dp icon tile
 export const BAR_H = 60; // navigation bar
 export const CONTROL_H = 44; // buttons, text fields, glass buttons
-export const FIELD_RADIUS = 14;
+export const FIELD_RADIUS = 12;
 export const MAX_WIDTH = 720; // Warrantly's content cap on tablets (not in the reference)
 
 // Room for side-by-side content: true while the page's content column, in text-size-adjusted dp, is at least

@@ -23,10 +23,6 @@ export const setSeenWhatsNew = (id: string): void => Storage.setItemSync('seen_w
 export const getUpdateLater = (): string | null => Storage.getItemSync('update_later');
 export const setUpdateLater = (day: string): void => Storage.setItemSync('update_later', day);
 
-// Liquid Glass on (default) or every glass surface drawn as a solid colour (src/components/GlassFill.tsx).
-export const getGlassEnabled = (): boolean => Storage.getItemSync('glass') !== '0';
-export const setGlassEnabled = (on: boolean): void => Storage.setItemSync('glass', on ? '1' : '0');
-
 // Theme: 'system' follows the phone, else 'light' or 'dark'.
 export const getThemeSetting = (): string => Storage.getItemSync('theme') ?? 'system';
 export const setThemeSetting = (theme: string): void => Storage.setItemSync('theme', theme);
@@ -75,7 +71,7 @@ export const setDefaultCurrency = (code: string): void => Storage.setItemSync('d
 // Everything the user chose that a backup carries to a new phone. Not here: per-phone state (lock, calendar
 // link, backup account and status, review and update prompts).
 const BACKED_UP = ['username', 'theme', 'language', 'default_currency', 'reminder_time', 'reminder_groups', 'return_reminders', 'reminders_enabled',
-  'density', 'list_sort', 'backup_interval', 'widget_track', 'widget_picks', 'widget_names', 'glass', 'recent'];
+  'density', 'list_sort', 'backup_interval', 'widget_track', 'widget_picks', 'widget_names', 'recent'];
 export const settingsSnapshot = (): Record<string, string | null> => Object.fromEntries(BACKED_UP.map((k) => [k, Storage.getItemSync(k)]));
 export function applySnapshot(s: Record<string, string | null>): void {
   for (const [k, v] of Object.entries(s)) if (BACKED_UP.includes(k) && typeof v === 'string' && v.length <= 4000) Storage.setItemSync(k, v);

@@ -23,7 +23,7 @@ import { gmailTokenFor } from '@/google';
 import { gmailProvider } from '@/mail/gmail.ts';
 import { NavBar, Page } from '@/components/Page';
 import { showAlert } from '@/components/Dialog';
-import { Button, Group, Input, inputStyle, SectionHeader, Switch } from '@/components/ui';
+import { Button, Group, Input, inputStyle, SectionHeader, Switch, Row, IconTile, type IconName } from '@/components/ui';
 import { colors, FIELD_RADIUS, pairWidth, ROW_X, TYPE, themed, useRoom } from '@/theme';
 import { formatDate } from '@/components/WarrantyRow';
 import { copyStoredDocument, deleteDocuments, importDocument, scanDocument } from '@/documents';
@@ -32,7 +32,8 @@ import { SourceLoader, sourceKey, type SourceState } from '@/formSource';
 import { discardInbox, getInboxItem } from '@/db/features.ts';
 import { saveKnownText } from '@/docIndex';
 import { whenUnlocked } from '@/lock/gate';
-import { parseScanText } from '@/parser/scan.ts';
+import { mergeScan } from '@/smartFill.ts';
+import { askAboutReceipt } from '@/ocr';
 import { getLocales } from 'expo-localization';
 import { getDefaultCurrency, getUsername } from '@/settings';
 import { rescheduleReminders } from '@/reminders';
@@ -115,6 +116,7 @@ export default function EditWarranty() {
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const { pickDate: openDate, datePicker } = useDatePicker();
   const [customMonths, setCustomMonths] = useState(false);
+  const [typing, setTyping] = useState(false);
   const [mail, setMail] = useState<{ state: 'hidden' | 'loading' | 'shown'; text?: string }>({ state: 'hidden' });
   const resolving = existing?.status === 'needs_input'; // section 9 resolve view
   // A new warranty asks only for the essentials; the rest opens on request, or by itself when there is
@@ -341,7 +343,8 @@ export default function EditWarranty() {
         return;
       }
       void saveKnownText(result.localPath, result.text).catch(() => {}); // search reads it without OCR again
-      const found = parseScanText(result.text, todayYmd());
+      const found = mergeScan(result.text, todayYmd(), await askAboutReceipt(result.text, todayYmd()));
+      if (!mounted.current) return;
       setForm((f) => ({
         ...f,
         product_name: f.product_name || found.productName || '',
@@ -378,9 +381,8 @@ export default function EditWarranty() {
     openDate({ title: t(key === 'purchase_date' ? 'form.purchaseDate' : 'form.startDate'), value: current, minimum: key === 'warranty_start_date' ? form.purchase_date : undefined, onPick: set(key) });
   };
 
-  // Fields as in the reference's form panels: a label and a filled 44dp field, side by side when the column
-  // has room (300 text-size-adjusted dp), otherwise the label above. Notes (multi-line) always take the width.
-  const side = room(300);
+  // Every field is a label with its box under it.
+  const side = false;
   // Scan and Photo or PDF side by side while their words fit (the panel's padding is 2 × ROW_X)
   const stackMethods = !room(pairWidth(t('form.scanShort'), t('form.importShort'), 2 * ROW_X));
   const field = (key: keyof Form, label: string, opts: { hint?: string; error?: string; keyboard?: KeyboardTypeOptions; multiline?: boolean; date?: boolean } = {}) => {
@@ -476,10 +478,36 @@ export default function EditWarranty() {
               {failed ? t('form.loadFailedBody', { detail: source.error }) : t('form.missingBody')}
             </Text>
             {failed && <Button title={t('home.retry')} onPress={() => setAttempt((n) => n + 1)} style={styles.sourceButton} />}
-            <Button kind={failed ? 'glass' : 'prominent'} title={t('form.backToList')} onPress={() => finish()} style={styles.sourceButton} />
+            <Button kind={failed ? 'secondary' : 'prominent'} title={t('form.backToList')} onPress={() => finish()} style={styles.sourceButton} />
           </>
         )}
         <NavBar title={title} />
+      </View>
+    );
+  }
+
+  const start = !!done && !typing && scan.state === 'idle' && !id && !copyFrom && !inbox && !scanNow && !replacementFor && !moreParam;
+  if (start) {
+    const way = (icon: IconName, label: string, onPress: () => void, testID: string, separator?: boolean) => (
+      <Row separator={separator} iconInset chevron onPress={onPress} testID={testID} disabled={busy}>
+        <IconTile name={icon} />
+        <Text style={styles.startText}>{label}</Text>
+      </Row>
+    );
+    return (
+      <View style={styles.screen}>
+        <Page title={title} lead={t('form.newLead')}>
+          <Pressable style={({ pressed }) => [styles.scanZone, pressed && { opacity: 0.7 }]} onPress={() => runScan(scanDocument)} disabled={busy} testID="scan-receipt" accessibilityRole="button" accessibilityLabel={t('form.scan')}>
+            <View style={styles.scanDot}><AppIcon name="scan-outline" size={38} color={colors.onAccent} /></View>
+            <Text style={styles.scanTitle}>{t('form.scanBig')}</Text>
+            <Text style={styles.hint}>{t('form.scanBigHint')}</Text>
+          </Pressable>
+          <Group>
+            {isGmailImportEnabled() && way('mail-outline', t('form.fromEmail'), () => router.navigate('/settings'), 'add-email')}
+            {way('document-outline', t('form.fromFile'), () => runScan(importDocument), 'add-file', isGmailImportEnabled())}
+            {way('create-outline', t('form.typeIt'), () => setTyping(true), 'add-manual', true)}
+          </Group>
+        </Page>
       </View>
     );
   }
@@ -490,6 +518,7 @@ export default function EditWarranty() {
       <Page
         ref={scroll}
         title={title}
+        compact={!done}
         // Save stays in reach at the bottom, above the keyboard when it is open.
         footer={
           <>
@@ -504,7 +533,7 @@ export default function EditWarranty() {
       >
         {resolving && existing?.origin === 'gmail' && isGmailImportEnabled() && (
           <View style={styles.mail}>
-            <Button kind="glass" title={t(mail.state === 'shown' ? 'form.hideEmail' : 'form.showEmail')} onPress={toggleMail} busy={mail.state === 'loading'} />
+            <Button kind="secondary" title={t(mail.state === 'shown' ? 'form.hideEmail' : 'form.showEmail')} onPress={toggleMail} busy={mail.state === 'loading'} />
             {mail.state === 'shown' && (
               <ScrollView style={styles.mailBox} nestedScrollEnabled>
                 <Text style={styles.mailText} selectable>
@@ -514,13 +543,13 @@ export default function EditWarranty() {
             )}
           </View>
         )}
-        {!existing && (
+        {!existing && !typing && (
           <>
             <SectionHeader title={t('form.fromDocument')} first />
             <Group style={styles.panel}>
               <View style={[styles.methods, stackMethods && styles.methodsStacked]}>
-                <Button kind="glass" title={t('form.scanShort')} icon="camera-outline" onPress={() => runScan(scanDocument)} disabled={busy && scan.state !== 'busy'} busy={scan.state === 'busy'} accessibilityLabel={t('form.scan')} style={!stackMethods && styles.flex} />
-                <Button kind="glass" title={t('form.importShort')} icon="folder-open-outline" onPress={() => runScan(importDocument)} disabled={busy} accessibilityLabel={t('form.import')} style={!stackMethods && styles.flex} />
+                <Button kind="secondary" title={t('form.scanShort')} icon="camera-outline" onPress={() => runScan(scanDocument)} disabled={busy && scan.state !== 'busy'} busy={scan.state === 'busy'} accessibilityLabel={t('form.scan')} style={!stackMethods && styles.flex} />
+                <Button kind="secondary" title={t('form.importShort')} icon="folder-open-outline" onPress={() => runScan(importDocument)} disabled={busy} accessibilityLabel={t('form.import')} style={!stackMethods && styles.flex} />
               </View>
               {scan.state === 'done' || scan.state === 'attached' ? (
                 // Review before save: say plainly that the form was filled from the document.
@@ -536,13 +565,11 @@ export default function EditWarranty() {
             </Group>
           </>
         )}
-        <SectionHeader title={t('form.groupProduct')} first={!!existing} />
-        <Group style={styles.panel}>
+        <View style={styles.fields}>
           {field('product_name', t('form.product'), { error: t('form.errProduct') })}
           {field('store_name', t('form.store'), { error: t('form.errStore') })}
-        </Group>
-        <SectionHeader title={t('form.groupWarranty')} />
-        <Group style={styles.panel} onLayout={(e) => { groupY.current = e.nativeEvent.layout.y; }}>
+        </View>
+        <View style={styles.fields} onLayout={(e) => { groupY.current = e.nativeEvent.layout.y; }}>
           {field('purchase_date', t('form.purchaseDate'), { hint: t('form.dateHint'), error: t(form.purchase_date > todayYmd() ? 'form.errFuture' : 'form.errDate'), keyboard: 'numbers-and-punctuation', date: true })}
 
           <View style={styles.field} onLayout={(e) => { fieldY.current['length_unconfirmed'] = e.nativeEvent.layout.y; fieldY.current['length'] = e.nativeEvent.layout.y; }}>
@@ -589,7 +616,7 @@ export default function EditWarranty() {
           )}
 
           {!showMore ? (
-            <Button kind="glass" title={t('form.more')} onPress={() => setMore(true)} style={styles.more} />
+            <Button kind="secondary" title={t('form.more')} onPress={() => setMore(true)} style={styles.more} />
           ) : (
             <>
               <View onLayout={(e) => { fieldY.current['start_unconfirmed'] = e.nativeEvent.layout.y; fieldY.current['start'] = e.nativeEvent.layout.y; }}>
@@ -614,12 +641,12 @@ export default function EditWarranty() {
               {field('notes', t('form.notes'), { multiline: true })}
             </>
           )}
-        </Group>
+        </View>
 
         {resolving && (
           <View style={styles.resolveRow}>
-            <Button kind="glass" title={t('form.later')} onPress={goNext} style={styles.flex} />
-            <Button kind="glass" title={t('detail.notWarranty')} onPress={notWarranty} style={styles.flex} />
+            <Button kind="secondary" title={t('form.later')} onPress={goNext} style={styles.flex} />
+            <Button kind="secondary" title={t('detail.notWarranty')} onPress={notWarranty} style={styles.flex} />
           </View>
         )}
       </Page>
@@ -636,9 +663,14 @@ const useStyles = themed(() => StyleSheet.create({
   sourceText: { ...TYPE.body, color: colors.ink2, textAlign: 'center' },
   sourceButton: { alignSelf: 'stretch' },
   panel: { paddingTop: 4, paddingBottom: 16, paddingHorizontal: ROW_X, gap: 4 },
+  fields: { gap: 6, paddingTop: 6 },
+  scanZone: { minHeight: 270, alignItems: 'center', justifyContent: 'center', gap: 14, padding: 20, marginTop: 8, marginBottom: 18, borderRadius: 24, borderWidth: 2, borderStyle: 'dashed', borderColor: colors.ink2 },
+  scanDot: { width: 84, height: 84, borderRadius: 42, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' },
+  scanTitle: { ...TYPE.title3, fontWeight: '700', color: colors.ink, textAlign: 'center' },
+  startText: { ...TYPE.button, fontWeight: '600', flex: 1, color: colors.ink },
   field: { gap: 6, paddingTop: 8 },
   fieldSide: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
-  label: { ...TYPE.foot, color: colors.ink2 },
+  label: { ...TYPE.cap, fontWeight: '600', color: colors.ink2 },
   labelSide: { ...TYPE.sub, color: colors.ink, width: '32%', paddingTop: 12 }, // centred on the 44dp field's first line
   control: { gap: 6 },
   controlSide: { flex: 1, minWidth: 0, gap: 6 },
@@ -648,14 +680,14 @@ const useStyles = themed(() => StyleSheet.create({
   error: { ...TYPE.foot, color: colors.bad },
   wrapChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chips: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  chip: { minHeight: 44, minWidth: 48, paddingHorizontal: 14, borderRadius: 22, backgroundColor: colors.fill, alignItems: 'center', justifyContent: 'center' },
+  chip: { minHeight: 44, minWidth: 48, paddingHorizontal: 14, borderRadius: 22, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
   chipWide: { maxWidth: '100%' },
-  chipSelected: { backgroundColor: colors.tintSoft },
+  chipSelected: { backgroundColor: colors.ink },
   chipPressed: { backgroundColor: colors.press },
   chipText: { ...TYPE.sub, fontWeight: '500', color: colors.ink },
-  chipTextSelected: { color: colors.tintInk, fontWeight: '600' },
-  monthsInput: { flex: 1, minWidth: 70, minHeight: 44, height: 44, borderRadius: 22, backgroundColor: colors.fill, textAlign: 'center', paddingVertical: 0, paddingHorizontal: 10, ...TYPE.sub, fontWeight: '500', color: colors.ink },
-  monthsInputSelected: { backgroundColor: colors.tintSoft, color: colors.tintInk, fontWeight: '600' },
+  chipTextSelected: { color: colors.bg, fontWeight: '600' },
+  monthsInput: { flex: 1, minWidth: 70, minHeight: 44, height: 44, borderRadius: 22, backgroundColor: colors.card, textAlign: 'center', paddingVertical: 0, paddingHorizontal: 10, ...TYPE.sub, fontWeight: '500', color: colors.ink },
+  monthsInputSelected: { backgroundColor: colors.ink, color: colors.bg, fontWeight: '600' },
   dateInput: { justifyContent: 'center' },
   dateText: { ...TYPE.body, color: colors.ink },
   datePlaceholder: { color: colors.ink2 },

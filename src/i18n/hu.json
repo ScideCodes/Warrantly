@@ -35,8 +35,8 @@
     "empty_active": "Most semmi sincs garanciában",
     "title": "Garanciák",
     "filter": "Szűrés",
-    "sectionSoon": "Hamarosan lejár ({{count}})",
-    "sectionCovered": "Érvényes ({{count}})",
+    "sectionSoon": "Hamarosan lejár",
+    "sectionCovered": "Érvényes",
     "sectionHidden": "Rejtett tételek ({{count}})",
     "sectionExpired": "Lejárt ({{count}})",
     "showHidden": "Rejtett tételek mutatása ({{count}})",
@@ -67,7 +67,11 @@
     "sort_price": "Ár, legdrágább elöl",
     "sort_name": "Név A–Z",
     "sectionPinned": "Kitűzve ({{count}})",
-    "sectionArchived": "Archivált ({{count}})"
+    "sectionArchived": "Archivált ({{count}})",
+    "heading": "Jegyeid",
+    "underWarranty": "{{total}} garanciában",
+    "chipAll": "Mind {{count}}",
+    "chipSoon": "Hamarosan {{count}}"
   },
   "warranty": {
     "unknownProduct": "Ismeretlen termék",
@@ -100,6 +104,11 @@
     "website": "Weboldal",
     "needsInput": "Néhány adat hiányzik. Hamarosan kitöltheted őket.",
     "endsOn": "Lejár: {{date}}",
+    "timeLeft": "Hátralévő idő",
+    "stubDays_one": "nap",
+    "stubDays_other": "nap",
+    "stubAgo_one": "napja",
+    "stubAgo_other": "napja",
     "endedOn": "Lejárt: {{date}}"
   },
   "attention": {
@@ -119,8 +128,8 @@
     "emptyDismissed": "Nincs elrejtett elem"
   },
   "form": {
-    "titleAdd": "Garancia hozzáadása",
-    "titleEdit": "Garancia szerkesztése",
+    "titleAdd": "Új jegy",
+    "titleEdit": "Jegy szerkesztése",
     "product": "Termék",
     "store": "Üzlet",
     "purchaseDate": "Vásárlás",
@@ -135,7 +144,7 @@
     "website": "Bolt weboldala",
     "notes": "Jegyzet",
     "remember": "Jegyezd meg ezt a hosszt ennél az üzletnél: {{store}}",
-    "save": "Garancia mentése",
+    "save": "Jegy mentése",
     "saveFailed": "Nem sikerült menteni a garanciát. Az adataid megmaradtak; próbáld újra. ({{detail}})",
     "loading": "A garancia betöltése…",
     "missingTitle": "Ez a garancia már nincs meg",
@@ -176,7 +185,13 @@
     "groupProduct": "Mit vásároltál",
     "groupWarranty": "Garancia",
     "custom": "Egyéni",
-    "customMonths": "Egyéni időtartam hónapban"
+    "customMonths": "Egyéni időtartam hónapban",
+    "newLead": "Olvasd be a blokkot, és jegyet készítünk belőle.",
+    "scanBig": "Blokk beolvasása",
+    "scanBigHint": "A telefonod olvassa ki az adatokat",
+    "fromEmail": "E-mailből",
+    "fromFile": "Fájlból",
+    "typeIt": "Beírom kézzel"
   },
   "detail": {
     "edit": "Szerkesztés",
@@ -232,7 +247,10 @@
     "shareRecord": "Garancia adatainak megosztása (fájl)",
     "saveCopy": "Másolat mentése",
     "pin": "Kitűzés felülre",
-    "unpin": "Kitűzés megszüntetése"
+    "unpin": "Kitűzés megszüntetése",
+    "ticket": "Jegy",
+    "originalReceipt": "Eredeti blokk",
+    "editTicket": "Jegy szerkesztése"
   },
   "reminder": {
     "channel": "Garancia emlékeztetők",
@@ -299,7 +317,6 @@
     "lang_hu": "Magyar",
     "theme": "Megjelenés",
     "theme_system": "Auto",
-    "glass": "Üveghatás",
     "theme_light": "Világos",
     "theme_dark": "Sötét",
     "rate": "Értékeld a Warrantlyt",
@@ -658,7 +675,9 @@
     "close": "Bezárás"
   },
   "nav": {
-    "back": "Vissza"
+    "back": "Vissza",
+    "tickets": "Jegyek",
+    "scan": "Beolvasás"
   },
   "dialog": {
     "ok": "OK"
@@ -1065,13 +1084,19 @@
     "save": "Hozzáadás mégis"
   },
   "counter": {
-    "title": "Pultnál",
+    "title": "Vásárlás igazolása",
     "open": "Mutasd a pultnál",
     "bought": "Vásárolva: {{date}}",
     "details": "Adatok",
     "receipt": "Blokk",
     "noReceipt": "Még nincs blokk csatolva.",
-    "failed": "Nem sikerült megnyitni ezt a garanciát."
+    "failed": "Nem sikerült megnyitni ezt a garanciát.",
+    "boughtAt": "Vásárlás helye: {{store}}",
+    "validUntil": "Érvényes eddig",
+    "pricePaid": "Fizetett ár",
+    "showReceipt": "Blokk megmutatása",
+    "inWarranty": "Garanciális · {{left}}",
+    "expired": "A garancia lejárt"
   },
   "sticker": {
     "scan": "Matrica beolvasása",
@@ -1097,5 +1122,24 @@
     "standard": "Alap",
     "store": "Bolti",
     "extended": "Bővített"
+  },
+  "rebuild": {
+    "button": "Okos javítás",
+    "working": "Olvasás…",
+    "title": "Javasolt módosítások",
+    "keep": "Módosítások megtartása",
+    "revert": "Visszaállítás",
+    "empty": "üres",
+    "notReady": "A telefon MI-modellje még nem áll készen. Csatlakozz Wi-Fi-hez, és próbáld újra pár perc múlva.",
+    "nothing": "Nincs mit módosítani.",
+    "failed": "Az okos javítás nem sikerült: {{detail}}",
+    "field_product": "Termék",
+    "field_store": "Üzlet",
+    "field_date": "Vásárlás dátuma",
+    "field_months": "Garancia (hónap)",
+    "field_order": "Rendelésszám",
+    "field_serial": "Sorozatszám",
+    "field_price": "Ár",
+    "field_category": "Kategória"
   }
 }

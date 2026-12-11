@@ -13,6 +13,10 @@ declare class PdfPagesModule extends NativeModule<Record<string, never>> {
   thumbnail(fileUri: string, width: number): Promise<PdfPage>;
   // Up to `count` pages from `first` as JPEG files, for text recognition.
   renderForText(fileUri: string, width: number, first: number, count: number): Promise<{ pageCount: number; pages: string[] }>;
+  // Gemini Nano on the phone; null when it has no model ready.
+  askNano(prompt: string): Promise<string | null>;
+  // Recognised text lines with their position on the image.
+  recognizeLines(uri: string): Promise<{ text: string; left: number; top: number; right: number; bottom: number }[]>;
   // A square JPEG (base64) at most `size` pixels, for widgets.
   smallJpeg(fileUri: string, size: number): Promise<string>;
 }
