@@ -624,7 +624,7 @@
       },
       {
         "q": "Can I connect Gmail?",
-        "a": "Gmail import is temporarily unavailable during Google’s permission review. Manual entry, scanning and shared files still work."
+        "a": "No, this version does not connect to Gmail. Share the email or its PDF to Warrantly, scan the receipt, or enter it by hand."
       },
       {
         "q": "How do backups work?",

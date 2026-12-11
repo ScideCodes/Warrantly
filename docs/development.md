@@ -43,7 +43,21 @@ npx eas-cli@latest update --channel preview --environment preview --platform and
 
 Native changes need a new compatible runtime and APK. See [releasing](releasing.md).
 
-Gmail import is hidden in public 1.0 builds pending Google review. `EXPO_PUBLIC_GMAIL_IMPORT=1` is for the separate verification/staging flow only. Keep it unset for public updates. Drive backup remains available.
+Gmail import is only in the owner's own build, because public use of `gmail.readonly` needs a yearly CASA assessment. Keep `EXPO_PUBLIC_GMAIL_IMPORT` unset for public builds and updates.
+
+Owner's build, in PowerShell from the repository root, signed with the release key so Google sign-in works and it installs over the public app:
+
+```powershell
+$env:EXPO_PUBLIC_GMAIL_IMPORT = '1'
+npx expo prebuild --platform android --no-install
+cd android
+$pw = Read-Host 'Keystore password'
+.\gradlew assembleRelease "-PreactNativeArchitectures=arm64-v8a" "-Pandroid.injected.signing.store.file=$HOME\Documents\Warrantly keys\warrantly-release.jks" "-Pandroid.injected.signing.store.password=$pw" "-Pandroid.injected.signing.key.alias=warrantly" "-Pandroid.injected.signing.key.password=$pw"
+cd ..
+Remove-Item Env:EXPO_PUBLIC_GMAIL_IMPORT
+```
+
+The APK is `android/app/build/outputs/apk/release/app-release.apk`. It takes no over-the-air updates (see `app.config.js`), so rebuild it to update. Google shows the "unverified app" warning on connect.
 
 ## Test notes
 

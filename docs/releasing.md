@@ -28,7 +28,7 @@ scripts/ota-release.sh "Update description" path/to/app.apk
 - New application ID `dev.warrantly.app` (was `dev.warrantly.prototype`). It installs as a new app beside the beta;
   testers restore from their Drive backup. It needs its own signing key and its own Android OAuth client
   (package + SHA-1) in Google Cloud, or Drive sign-in fails.
-- Gmail import is off (`GMAIL_IMPORT` in `src/features.ts`) until Google verifies the `gmail.readonly` scope. With
+- Gmail import is off (`src/features.ts`) in public builds, which do not request `gmail.readonly`. With
   it off, sign-in asks only for `drive.file`. See `docs/gmail-verification.md`.
 - 1.0.0 is a full release: create it with `gh release create` without `--prerelease`, APK attached.
 

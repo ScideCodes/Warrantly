@@ -1,6 +1,6 @@
 # Release APK: builds the installable APK on GitHub instead of EAS (no build quota), signed with the release key
 # for dev.warrantly.app from the repository secrets. Over-the-air updates stay on (channel "preview", runtime =
-# app version). Gmail import is on for everyone.
+# app version). No Gmail import: that is only in the owner's own build (docs/development.md).
 # The APK is uploaded as a workflow artifact. Pushing a v* tag, or a manual run with "release" ticked, also publishes
 # the GitHub release v<app.json version> with the APK; its text comes from docs/release-notes/<tag>.md.
 name: Release APK

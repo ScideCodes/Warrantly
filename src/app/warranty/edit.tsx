@@ -18,6 +18,7 @@ import {
   addManualWithDocument, applyLengthToStore, getWarranty, ignoreWarranty, listAccounts, nextNeedsInput, saveStoreRule, sourceOf,
   storeItemsMissingLength, updateWarranty, type Account, type Warranty,
 } from '@/db/repo.ts';
+import { isGmailImportEnabled } from '@/features';
 import { gmailTokenFor } from '@/google';
 import { gmailProvider } from '@/mail/gmail.ts';
 import { NavBar, Page } from '@/components/Page';
@@ -501,7 +502,7 @@ export default function EditWarranty() {
           </>
         }
       >
-        {resolving && existing?.origin === 'gmail' && (
+        {resolving && existing?.origin === 'gmail' && isGmailImportEnabled() && (
           <View style={styles.mail}>
             <Button kind="glass" title={t(mail.state === 'shown' ? 'form.hideEmail' : 'form.showEmail')} onPress={toggleMail} busy={mail.state === 'loading'} />
             {mail.state === 'shown' && (

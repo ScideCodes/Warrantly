@@ -1,10 +1,11 @@
-// Gmail import is on for everyone. Until Google verifies the restricted gmail.readonly scope,
-// users see the unverified-app screen and count toward the 100-user cap.
+// Gmail import needs the restricted gmail.readonly scope, which public apps may use only after a yearly
+// CASA security assessment. So it is only in the owner's own build, made with EXPO_PUBLIC_GMAIL_IMPORT=1.
+// Public builds and updates never set it, and then no sign-in asks for Gmail.
 
 export function isGmailImportEnabled(): boolean {
-  return true;
+  return process.env.EXPO_PUBLIC_GMAIL_IMPORT === '1';
 }
 
 export function useGmailImport(): boolean {
-  return true;
+  return isGmailImportEnabled();
 }
