@@ -1,14 +1,14 @@
 <div align="center">
 
 <a href="https://github.com/ScideCodes/Warrantly/releases/latest">
-  <img src="docs/media/hero.png" alt="Warrantly: every warranty in one place, days left counted for you" width="100%" />
+  <img src="docs/media/hero.png" alt="Warrantly: every warranty is a ticket, days left counted for you" width="100%" />
 </a>
 
 # Warrantly
 
 **Every warranty in one place. Private, on your phone.**
 
-![Version](https://img.shields.io/github/v/release/ScideCodes/Warrantly?color=007aff&label=version)
+![Version](https://img.shields.io/github/v/release/ScideCodes/Warrantly?color=2d4ef5&label=version)
 ![Android](https://img.shields.io/badge/Android-APK-3ddc84?logo=android&logoColor=white)
 ![Expo SDK 58](https://img.shields.io/badge/Expo-SDK%2058-000020?logo=expo&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT-ff6900.svg)
@@ -20,33 +20,33 @@
 
 ---
 
-Keep your receipts and warranties together. Warrantly counts the days left and reminds you before a warranty ends. No account, no ads, no tracking.
+Keep your receipts and warranties together, one ticket per product. Warrantly counts the days left and reminds you before a warranty ends. No account, no ads, no tracking.
 
 ## Screenshots
 
 <table>
   <tr>
     <td width="25%" valign="top">
-      <img src="docs/screenshots/library.png" alt="Warranty list with days left" width="100%" />
-      <br /><b>Your list</b><br />What is covered, what ends soon, and how many days are left.
+      <img src="docs/screenshots/library.png" alt="Ticket list with days left" width="100%" />
+      <br /><b>Your tickets</b><br />What is covered, what ends soon, and how many days are left.
     </td>
     <td width="25%" valign="top">
-      <img src="docs/screenshots/detail.png" alt="Warranty with its receipt" width="100%" />
-      <br /><b>Receipt first</b><br />The receipt is one tap away, with every detail below it.
+      <img src="docs/screenshots/detail.png" alt="A ticket with its serial number barcode" width="100%" />
+      <br /><b>One ticket per product</b><br />Dates, price and serial barcode, with the receipt one tap away.
     </td>
     <td width="25%" valign="top">
-      <img src="docs/screenshots/counter.png" alt="Counter mode" width="100%" />
-      <br /><b>At the counter</b><br />Shows the receipt big and bright for the shop assistant.
+      <img src="docs/screenshots/counter.png" alt="Proof of purchase at the counter" width="100%" />
+      <br /><b>At the counter</b><br />Proof of purchase, big and clear for the shop assistant.
     </td>
     <td width="25%" valign="top">
-      <img src="docs/screenshots/sticker.png" alt="QR sticker print preview" width="100%" />
-      <br /><b>QR sticker</b><br />Stick it on the item. Scan it later to open the warranty.
+      <img src="docs/screenshots/receipt.png" alt="The original receipt in the app" width="100%" />
+      <br /><b>The original receipt</b><br />Zoom in, save it or send it, without leaving the app.
     </td>
   </tr>
   <tr>
     <td width="25%" valign="top">
-      <img src="docs/screenshots/edit.png" alt="Adding a warranty" width="100%" />
-      <br /><b>Quick to add</b><br />Scan a receipt or type a few fields. The end date is worked out for you.
+      <img src="docs/screenshots/edit.png" alt="Adding a ticket" width="100%" />
+      <br /><b>Quick to add</b><br />Scan a receipt, pick a file or type it in. The end date is worked out for you.
     </td>
     <td width="25%" valign="top">
       <img src="docs/screenshots/filter.png" alt="Sort and filter" width="100%" />
@@ -69,7 +69,9 @@ Keep your receipts and warranties together. Warrantly counts the days left and r
 
 - **Days left at a glance:** covered, ending soon, or ended.
 - **Receipts kept safe:** photos and PDFs open in the app, with zoom.
-- **Scan receipts:** the text is read on your phone, nothing is uploaded.
+- **Scan receipts:** the text is read on your phone, nothing is uploaded. Product, store, date and the price with tax are filled in for you.
+- **Smart autofill:** on phones with Gemini Nano, the on-device AI reads the receipt too. Other phones use the built-in rules.
+- **Smart rebuild:** one tap shortens long names and fills gaps on a saved ticket. You see every change before you keep it (needs Gemini Nano).
 - **Reminders:** before a warranty ends, and before the return window closes.
 - **Counter mode:** the receipt full screen, at full brightness.
 - **QR stickers:** print one, stick it on the item, scan to open.
@@ -98,7 +100,7 @@ Read the [privacy policy](docs/privacy.md).
 
 ## For developers
 
-React Native 0.88, Expo SDK 58, Expo Router, TypeScript and on-device SQLite. PDF pages are drawn by a small Kotlin module in `modules/pdf-pages`.
+React Native 0.88, Expo SDK 58, Expo Router, TypeScript and on-device SQLite. A small Kotlin module in `modules/pdf-pages` draws PDF pages, reads text with ML Kit and talks to Gemini Nano.
 
 Needs **Node.js 22.18+**.
 
