@@ -661,11 +661,10 @@
     "title": "Újdonságok",
     "ok": "Rendben",
     "notes": [
-      "Új Folyékony üveg megjelenés a gombokon, sávokon és párbeszédablakokon. A Beállításokban kikapcsolható.",
-      "Igények előkészítése és teljes dokumentumcsomag megosztása.",
-      "Visszaküldési határidők és kapcsolt cseretermékek.",
-      "Hiányzó adatok és ismételt importok felismerése.",
-      "Kijelölt garanciák megosztása a családdal."
+      "Új külső: minden garancia egy jegy.",
+      "Pontosabb nyugtaolvasás: nevek, dátumok és a bruttó ár.",
+      "A Gemini Nanót támogató telefonokon a készüléken futó MI segít kitölteni az adatokat.",
+      "Az Okos javítás rendbe teszi a mentett jegyet. Mentés előtt minden módosítást látsz."
     ]
   },
   "share": {

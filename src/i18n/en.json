@@ -661,11 +661,10 @@
     "title": "What's new",
     "ok": "Got it",
     "notes": [
-      "New Liquid Glass look for buttons, bars and dialogs. Turn it off in Settings.",
-      "Prepare claim emails and share a complete document package.",
-      "Set return deadlines and link replacement products.",
-      "Find missing details and catch duplicate imports.",
-      "Share selected warranties with family."
+      "A new look: every warranty is now a ticket.",
+      "Better receipt reading: names, dates and the price with tax.",
+      "On phones with Gemini Nano, the on-device AI helps fill in the details.",
+      "Smart rebuild tidies a saved ticket. You see every change before keeping it."
     ]
   },
   "share": {
