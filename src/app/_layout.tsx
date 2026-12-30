@@ -6,6 +6,7 @@ import { ShareIntentProvider, useShareIntentContext } from 'expo-share-intent';
 import { addInbox } from '@/db/features.ts';
 import { emailToDocument, fileToDocument, deleteDocuments, textToDocument } from '@/documents';
 import { setLockShowing, syncScreenCapture } from '@/lock/gate';
+import { OwnerGate } from '@/components/OwnerGate';
 import { UndoHost } from '@/components/UndoHost';
 import { StatusBar } from 'expo-status-bar';
 import { useLocales } from 'expo-localization';
@@ -54,6 +55,11 @@ function SharedFiles() {
 }
 
 export default function RootLayout() {
+  return <OwnerGate><AppLayout /></OwnerGate>;
+}
+
+// Deep links, inbound files and reminder callbacks start only after activation.
+function AppLayout() {
   // Headers, screen backgrounds, the root view behind them and the status bar follow the live palette.
   const { dark, version } = useTheme();
   const navTheme = useMemo(() => {

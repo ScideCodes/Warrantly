@@ -16,6 +16,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import { deleteDriveBackups, withBackupQueue } from '@/backup';
 import { sharedPdf, toBase64 } from '@/backup/format.ts';
 import { deleteDocuments, documentExists, readDocument, writeDocument } from '@/documents';
+import { forgetOwner } from '@/ownerActivation';
 import { clearLock } from '@/lock/store';
 import { importShared, sharedWarranties, wipeDb, type Db, type SharedWarranty } from '@/db/repo.ts';
 import { updateWidget } from '@/widget';
@@ -119,6 +120,7 @@ export function deleteAllData(db: Db, drive: boolean, selected?: string) {
     Storage.clearSync();
     await clearLock();
     await SecureStore.deleteItemAsync('backup_key');
+    await forgetOwner();
     await GoogleOneTapSignIn.signOut().catch(() => {});
     await updateWidget(db).catch(() => {});
     return account;

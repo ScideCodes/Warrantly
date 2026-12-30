@@ -1218,5 +1218,14 @@
     "allowed": "Értesítések engedélyezve",
     "request": "Engedély szükséges",
     "newerBackup": "Frissítsd a Warrantlyt a mentés megnyitása előtt."
+  },
+  "owner": {
+    "title": "A Warrantly aktiválása",
+    "body": "Jelentkezz be a privát verzióhoz tartozó Google-fiókkal. Aktiválás után a mentett garanciáid internet nélkül is elérhetők.",
+    "signIn": "Bejelentkezés Google-fiókkal",
+    "checking": "Fiók ellenőrzése…",
+    "wrong": "Ezzel a fiókkal nem használható a Warrantly ezen verziója. Válaszd a tulajdonos Google-fiókját.",
+    "retry": "Nem sikerült ellenőrizni a Google-fiókodat. Ellenőrizd az internetkapcsolatot, és próbáld újra.",
+    "hint": "A nyugták importálásához add hozzá ugyanezt a Gmail-fiókot a Beállításokban. A Google külön engedélyt kér az olvasáshoz."
   }
 }

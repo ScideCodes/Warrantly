@@ -1,0 +1,119 @@
+# Installable Android phone build with restricted owner activation. No release or update publication.
+name: Warrantly private Gmail APK
+on:
+  push:
+    branches: ['build/gmail-owner-1.4.0-e9f3cbf']
+    paths: ['.github/workflows/owner-build.yml', 'src/**', 'app.config.js', 'tests/owner.test.mjs']
+env:
+  EXPO_PUBLIC_GMAIL_IMPORT: '1'
+permissions:
+  actions: read
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check Android results for the base app
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash scripts/check-device.sh e9f3cbf2c41bf39f77d7b7b312e75f40e30136b3
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: actions/setup-node@v4
+        with: { node-version: '24', cache: npm }
+      - name: Use the repository's published developer account
+        run: |
+          selector=$(node scripts/project-owner.cjs)
+          echo "::add-mask::$selector"
+          echo "EXPO_PUBLIC_OWNER_SHA256=$selector" >> "$GITHUB_ENV"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Checks
+        run: |
+          npm ci
+          npm test
+          npm run test:recovery
+          npm run lint
+          # Expo writes this git-ignored file on `expo start`; the style types for Reanimated transitions come from it.
+          echo '/// <reference types="expo/types" />' > expo-env.d.ts
+          npm run typecheck
+      - name: Build and sign
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          npx expo prebuild --platform android --no-install
+          grep -q 'expo.modules.updates.ENABLED" android:value="false"' android/app/src/main/AndroidManifest.xml
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/release.jks"' EXIT
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          cd android && ./gradlew assembleRelease --no-daemon \
+            -PreactNativeArchitectures=arm64-v8a \
+            -Pandroid.injected.signing.store.file="$RUNNER_TEMP/release.jks" \
+            -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$KEYSTORE_PASSWORD"
+          rm "$RUNNER_TEMP/release.jks"
+          version=$(node -p "require('../app.json').expo.version")
+          cp app/build/outputs/apk/release/app-release.apk "../Warrantly-$version.apk"
+      - name: Verify the phone APK
+        run: |
+          set -euo pipefail
+          apk="Warrantly-1.4.0.apk"
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/cert.txt"
+          grep -E '^Verified using|certificate (SHA-1|SHA-256) digest' "$RUNNER_TEMP/cert.txt"
+          grep -qi 'certificate SHA-1 digest: 38564377e1641e59ad9eb597d401f45071859f24$' "$RUNNER_TEMP/cert.txt"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+          grep -E "^(package:|native-code:|sdkVersion:|targetSdkVersion:)" "$RUNNER_TEMP/badging.txt"
+          grep -E "^package: " "$RUNNER_TEMP/badging.txt" | grep -F "name='dev.warrantly.app'" | grep -F "versionCode='10400'" | grep -Fq "versionName='1.4.0'"
+          grep -q "^native-code:.*'arm64-v8a'" "$RUNNER_TEMP/badging.txt"
+          unzip -p "$apk" assets/index.android.bundle > "$RUNNER_TEMP/bytecode"
+          for marker in "$EXPO_PUBLIC_OWNER_SHA256" owner-signin openidconnect.googleapis.com gmail.readonly gmail/v1/users/me/profile; do
+            grep -aFq "$marker" "$RUNNER_TEMP/bytecode"
+          done
+          sha256sum "$apk"
+      - name: Encrypt the APK for private delivery
+        run: |
+          cat > "$RUNNER_TEMP/recipient.pem" <<'PEM'
+          -----BEGIN CERTIFICATE-----
+          MIIEIzCCAougAwIBAgIUKDFwvv/Sb72Kw6gbby0099a+Jv0wDQYJKoZIhvcNAQEL
+          BQAwITEfMB0GA1UEAwwWV2FycmFudGx5IEFQSyBkZWxpdmVyeTAeFw0yNjEyMzAw
+          NDM0MzhaFw0yNzAxMDIwNDM0MzhaMCExHzAdBgNVBAMMFldhcnJhbnRseSBBUEsg
+          ZGVsaXZlcnkwggGiMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQDuqv01O34z
+          PU4qRJrnNOwXad9KehQ8m75MXuJAZ1fj6OdqU8wxJjenLnW3vNM3d19y9wJDm8Az
+          Km6bZA2RCJ3aOvYlzJk0C2E1QQEtDPTaYcZv/5iNAyyaAU+GARjVVhp0+2Z3BQNa
+          wJGpmh0SMTWGSBB1mDZklELbXRuhu2t8Ad/QfpHYxYiHgGsoG/TZcgn9taOcT237
+          7MPyUjPwYjeurT4hx7eZPBFx7t9p1EnWhn74rpT2CHRXu+cD8XCwPqiiplWrfLhP
+          +dZ0XbgvM8jwM/CbBrUgKgNkJaMa3v2Sj4DqaSRA7EYlkveN/0J7RSWZEwiMrdEm
+          epRroSystBuW8W8kFbqhFSg+dGVQLJazoR+TLK3W71CG6zJTqcanYU2hWp9DXgVe
+          qXHehf1jgGpFfDOrc6xdIFFmLzgYiX6izlFk82QokwWxSApLOZbnpoId2g1kiy+d
+          aos71O2Uwtvlmrzl9wGH9Ddti8bgFbfMJA5mgdEl5uT49knVlNJ/958CAwEAAaNT
+          MFEwHQYDVR0OBBYEFOX1I0J859+D8g1Hv6Wk/QKgrUwSMB8GA1UdIwQYMBaAFOX1
+          I0J859+D8g1Hv6Wk/QKgrUwSMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQEL
+          BQADggGBAHZc98uWxB4a6Ym27vlCPTsC3H7qCLNZNUKlrBX8cUsSOHhx6vlw+B2S
+          g/qE3Jmg5+KZXzWJL3TzJKCuSZY0QftCYkKsaeBHsOYhAlNgoj1Pa/4qMH7FWjEe
+          kCjTJdlwgmln0KViK8AFBlJMfWpT++JH2rroDxtNd/GLYUUhu/09MFwiwcc4Om+C
+          aAGS+rVH4TYPrNrTES+Oi0GHKnR305l6o4Y/SU3icybIdozpvoBgciWk896mTm6o
+          U4s8G7+gAeKsRPKgrVO+VJ5SW8nYxIZWql+WT2K+KVOr8Zj1c0GDPIM90vizhxUV
+          t/Zsaz5yoaXoKdN37LTGAFyQ29uJj/uZVNQmOZmf/K5q8sEAkzJrnHzSxnjqKwhn
+          csVXuK6MKLoW4JSnJH0mtFvwpkyi+d4Wbb6per557NJ+0ng2i3GaHGDK1u0lHn9m
+          GVKXG+jmdLt5yUR/taIZ2tSFLMwxP9aQVP4l41Uf8/fc+sdoOrtFQaCOxVTcs+AR
+          1a8GE7+wzw==
+          -----END CERTIFICATE-----
+          PEM
+          openssl cms -encrypt -binary -aes-256-cbc -in Warrantly-1.4.0.apk -outform DER -out Warrantly-Gmail.cms "$RUNNER_TEMP/recipient.pem"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: warrantly-owner
+          path: Warrantly-Gmail.cms
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1

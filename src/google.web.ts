@@ -1,4 +1,5 @@
 // Web previews only: Google sign-in is native (Android/iOS).
+export const verifyOwnerSignIn = async (): Promise<boolean> => false;
 export const connectGmail = async (): Promise<string | null> => null;
 export const gmailTokenFor = (_email: string) => async (_expired?: string): Promise<string> => '';
 export const needsReconnect = (_e: unknown): boolean => false;

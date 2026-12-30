@@ -1,0 +1,52 @@
+name: Private Gmail activation test
+on:
+  push:
+    branches: ['build/gmail-owner-1.4.0-e9f3cbf']
+    paths: ['.github/workflows/owner-smoke.yml', 'src/**', 'app.config.js', 'tests/owner-smoke.sh']
+env:
+  EXPO_PUBLIC_GMAIL_IMPORT: '1'
+permissions:
+  contents: read
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Free disk space
+        # The app build and the emulator together outgrow the runner's free disk; drop unused toolchains.
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /opt/hostedtoolcache/CodeQL /usr/local/lib/node_modules/@angular
+          df -h /
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: actions/setup-node@v4
+        with: { node-version: '24', cache: npm }
+      - name: Use the repository's published developer account
+        run: |
+          selector=$(node scripts/project-owner.cjs)
+          echo "::add-mask::$selector"
+          echo "EXPO_PUBLIC_OWNER_SHA256=$selector" >> "$GITHUB_ENV"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build the app (x86_64, from this commit)
+        run: |
+          npm ci
+          npx expo prebuild --platform android --no-install
+          cd android && ./gradlew assembleRelease -PreactNativeArchitectures=x86_64 --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk ../app.apk
+          ./gradlew --stop
+          cd .. && rm -rf android node_modules/.cache && df -h /
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash tests/owner-smoke.sh

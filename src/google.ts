@@ -2,6 +2,7 @@ import { GoogleOneTapSignIn, isSuccessResponse } from 'react-native-nitro-google
 import GoogleAccountToken from '../modules/google-account-token';
 import Storage from 'expo-sqlite/kv-store';
 import { isGmailImportEnabled } from '@/features';
+import { activateVerifiedOwner, isOwnerEmail, ownerReady } from './ownerActivation.ts';
 import i18n from '@/i18n';
 import { getSetting, setSetting } from '@/settings';
 
@@ -11,9 +12,9 @@ const WEB_CLIENT_ID = '237650743703-o6i7era4merslmucakbqsqimsls1hg0a.apps.google
 const GMAIL_READONLY = 'https://www.googleapis.com/auth/gmail.readonly';
 const DRIVE_FILE = 'https://www.googleapis.com/auth/drive.file'; // backups: only files this app creates
 
-// Gmail scope here too, so getTokens() returns a token that can read mail.
+// Keep account selection and Drive consent separate from Gmail authorization.
 export function configureGoogleSignIn(): void {
-  GoogleOneTapSignIn.configure({ webClientId: WEB_CLIENT_ID, scopes: isGmailImportEnabled() ? [GMAIL_READONLY] : [] });
+  GoogleOneTapSignIn.configure({ webClientId: WEB_CLIENT_ID, scopes: [] });
 }
 configureGoogleSignIn();
 
@@ -27,28 +28,91 @@ async function ensurePlayServices(): Promise<void> {
 // iOS (later): add the "react-native-nitro-google-signin" plugin to app.json with iosUrlScheme from an
 // iOS OAuth client. Android needs no plugin: autolinking plus webClientId below is enough.
 
-// Connect a Gmail account (section 15: several are allowed). Google's account picker is always shown,
-// so a second account can be chosen. Read-only Gmail access is always requested from Google: it shows the
-// consent screen only when access is missing. (The saved session's scope list is what was asked for, not
-// what was granted, so it cannot tell a revoked grant apart.) Returns the email, or null if cancelled.
-export async function connectGmail(): Promise<string | null> {
+const IDENTITY_SCOPES = ['openid', 'email'];
+const IDENTITY = 'https://openidconnect.googleapis.com/v1/userinfo';
+const MAILBOX = 'https://gmail.googleapis.com/gmail/v1/users/me/profile?fields=emailAddress';
+
+async function profileFor(url: typeof IDENTITY | typeof MAILBOX, token: string) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  try {
+    const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal });
+    if (response.status === 401) throw Object.assign(new Error(i18n.t('owner.retry')), { code: 'TOKEN_EXPIRED' });
+    if (!response.ok) throw new Error(i18n.t('owner.retry'));
+    return await response.json();
+  } finally { clearTimeout(timer); }
+}
+
+async function pickOwner(): Promise<string | null> {
+  if (!isGmailImportEnabled()) throw new Error(i18n.t('owner.wrong'));
   await ensurePlayServices();
   const res = await GoogleOneTapSignIn.presentExplicitSignIn();
   if (!isSuccessResponse(res)) return null;
-  await GoogleOneTapSignIn.requestScopes([GMAIL_READONLY]);
-  return res.data!.user.email;
+  const email = res.data?.user.email;
+  if (!isOwnerEmail(email)) {
+    await GoogleOneTapSignIn.signOut().catch(() => {});
+    throw new Error(i18n.t('owner.wrong'));
+  }
+  return email.trim().toLowerCase();
 }
 
-// Gmail token for one specific account, without UI (native module; the sign-in library only covers its
-// last signed-in user). Rejects with code CONSENT_REQUIRED when that account must be connected again.
+// Interactive, online, and independent of the Gmail permission. A cached picker result
+// by itself cannot activate the app. No mailbox access is requested on this screen.
+export async function verifyOwnerSignIn(): Promise<boolean> {
+  const email = await pickOwner();
+  if (!email) return false;
+  const auth = await GoogleOneTapSignIn.requestScopes(IDENTITY_SCOPES);
+  const token = auth.accessToken || await GoogleAccountToken.getToken(email, IDENTITY_SCOPES);
+  const profile = await profileFor(IDENTITY, token);
+  if (!activateVerifiedOwner(profile)) throw new Error(i18n.t('owner.wrong'));
+  return true;
+}
+
+function requireOwner(email: string): void {
+  if (!isOwnerEmail(email) || !ownerReady()) throw new Error(i18n.t('owner.wrong'));
+}
+
+async function checkedGmailToken(email: string, initial?: string | null): Promise<string> {
+  requireOwner(email);
+  let token = initial || await GoogleAccountToken.getToken(email, [GMAIL_READONLY]);
+  // Check Google's own mailbox before returning any new token, including on refresh.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const profile = await profileFor(MAILBOX, token);
+      if (!isOwnerEmail(profile?.emailAddress)) throw new Error(i18n.t('owner.wrong'));
+      requireOwner(email);
+      return token;
+    } catch (e) {
+      if (attempt || (e as { code?: string })?.code !== 'TOKEN_EXPIRED') throw e;
+      await GoogleOneTapSignIn.clearCachedAccessToken(token);
+      requireOwner(email);
+      token = await GoogleAccountToken.getToken(email, [GMAIL_READONLY]);
+    }
+  }
+}
+
+export async function connectGmail(): Promise<string | null> {
+  if (!ownerReady()) throw new Error(i18n.t('owner.wrong'));
+  const email = await pickOwner();
+  if (!email) return null;
+  requireOwner(email);
+  const auth = await GoogleOneTapSignIn.requestScopes([GMAIL_READONLY]);
+  await checkedGmailToken(email, auth.accessToken);
+  return email;
+}
+
+// A restored record can contain an old email address. Check it before requesting
+// credentials and again before using even a previously verified cached token.
 export function gmailTokenFor(email: string): (expired?: string) => Promise<string> {
   let token: string | null = null;
   return async (expired) => {
+    requireOwner(email);
     if (expired) {
       await GoogleOneTapSignIn.clearCachedAccessToken(expired);
       token = null;
     }
-    token ??= await GoogleAccountToken.getToken(email, [GMAIL_READONLY]);
+    token ??= await checkedGmailToken(email);
+    requireOwner(email);
     return token;
   };
 }
@@ -65,7 +129,7 @@ export type RevokeResult = 'revoked' | 'backupOff' | 'failed';
 export async function revokeGoogleAccess(email: string): Promise<RevokeResult> {
   let token: string;
   try {
-    token = await GoogleAccountToken.getToken(email, [GMAIL_READONLY]);
+    token = await checkedGmailToken(email);
   } catch (e) {
     return needsReconnect(e) ? 'revoked' : 'failed'; // no grant left at Google, or Google not reachable
   }

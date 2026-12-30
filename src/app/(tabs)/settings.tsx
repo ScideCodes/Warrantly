@@ -1,7 +1,7 @@
 import { Pressable, Text, View } from '@/components/themeMotion';
 import { Children, cloneElement, Fragment, isValidElement, useCallback, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { router, useFocusEffect } from 'expo-router';
-import { ActivityIndicator, AppState, Platform, StyleSheet } from 'react-native';
+import { ActivityIndicator, Alert, AppState, Platform, StyleSheet } from 'react-native';
 import { SheetFrame, SheetBody, SheetHost, type SheetControl } from '@/components/Sheet';
 import AppIcon, { type IconName } from '@/components/Icon';
 import { AFTER_SLIDE_MS } from '@/components/Dock';
@@ -327,6 +327,11 @@ export default function Settings() {
       try {
         const account = await deleteAllData(await getDb(), drive, selected);
         void syncScreenCapture();
+        if (gmailImport) {
+          // Wiping unmounts the in-app dialog host and returns to activation.
+          Alert.alert(t('upgrade.cleared'), account ? t('upgrade.clearedDrive', { account }) : t('upgrade.clearedLocal'));
+          return;
+        }
         showAlert(t('upgrade.cleared'), account ? t('upgrade.clearedDrive', { account }) : t('upgrade.clearedLocal'), [
           { text: 'OK', onPress: () => void restartIntoUpdate().catch(() => router.replace('/onboarding')) },
         ]);

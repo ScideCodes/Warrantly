@@ -1,6 +1,8 @@
-// The owner's Gmail build (EXPO_PUBLIC_GMAIL_IMPORT=1) takes no over-the-air updates:
-// public updates are bundled without Gmail and would remove it.
-module.exports = ({ config }) =>
-  process.env.EXPO_PUBLIC_GMAIL_IMPORT === '1'
-    ? { ...config, updates: { ...config.updates, enabled: false } }
-    : config;
+// A public update must never replace the owner-only bundle.
+module.exports = ({ config }) => {
+  if (process.env.EXPO_PUBLIC_GMAIL_IMPORT !== '1') return config;
+  if (!/^[a-f0-9]{64}$/.test(process.env.EXPO_PUBLIC_OWNER_SHA256 ?? '')) {
+    throw new Error('Set EXPO_PUBLIC_OWNER_SHA256 for an owner-only Gmail build.');
+  }
+  return { ...config, updates: { ...config.updates, enabled: false } };
+};

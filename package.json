@@ -10,7 +10,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "test": "node --test \"src/**/*.test.ts\"",
-    "test:recovery": "node --test tests/recovery.test.mjs",
+    "test:recovery": "node --test tests/recovery.test.mjs tests/owner.test.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "expo lint",
     "postinstall": "patch-package"

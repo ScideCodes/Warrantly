@@ -1218,5 +1218,14 @@
     "allowed": "Notifications allowed",
     "request": "Permission needed",
     "newerBackup": "Update Warrantly before opening this backup."
+  },
+  "owner": {
+    "title": "Activate Warrantly",
+    "body": "Use the Google account linked to this private build. Once activated, your saved warranties work offline.",
+    "signIn": "Sign in with Google",
+    "checking": "Verifying your account…",
+    "wrong": "This account can’t use this version of Warrantly. Choose the owner’s Google account.",
+    "retry": "Couldn’t verify your Google account. Check your connection and try again.",
+    "hint": "To import receipts, add the same Gmail account in Settings. Google will ask separately for read-only access."
   }
 }

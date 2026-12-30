@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import type { WidgetConfigurationScreenProps } from 'react-native-android-widget';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from '@/components/themeMotion';
 import { Button, Group, Row, Segmented, Switch } from '@/components/ui';
+import { observeActivation, ownerReady } from '@/ownerActivation';
 import { getDb } from '@/db/client';
 import { isLockEnabled, verifyDeviceOwner } from '@/lock/store';
 import { setWidgetConfigText } from '@/settings';
@@ -14,7 +15,13 @@ import type { WidgetConfig, WidgetNames } from '@/widgetModel';
 
 // Shown by Android when a widget is placed, and from its "reconfigure" option (shortlist 27). Each widget
 // keeps its own choices; the preview on the home screen updates as they change.
-export function WidgetConfigScreen({ widgetInfo, renderWidget, setResult }: WidgetConfigurationScreenProps) {
+export function WidgetConfigScreen(props: WidgetConfigurationScreenProps) {
+  const ready = useSyncExternalStore(observeActivation, ownerReady, ownerReady);
+  useEffect(() => { if (!ready) props.setResult('cancel'); }, [ready, props]);
+  return ready ? <WidgetOptions {...props} /> : <></>;
+}
+
+function WidgetOptions({ widgetInfo, renderWidget, setResult }: WidgetConfigurationScreenProps) {
   const styles = useStyles();
   const { t } = useTranslation();
   const [cfg, setCfg] = useState<WidgetConfig>(() => widgetConfig(widgetInfo.widgetId));

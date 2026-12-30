@@ -44,14 +44,17 @@ Gmail import is only in the owner's own build, because public use of `gmail.read
 Owner's build, in PowerShell from the repository root, signed with the release key so Google sign-in works and it installs over the public app:
 
 ```powershell
+$env:EXPO_PUBLIC_OWNER_SHA256 = node scripts/project-owner.cjs
 $env:EXPO_PUBLIC_GMAIL_IMPORT = '1'
 npx expo prebuild --platform android --no-install
 cd android
 $pw = Read-Host 'Keystore password'
 .\gradlew assembleRelease "-PreactNativeArchitectures=arm64-v8a" "-Pandroid.injected.signing.store.file=$HOME\Documents\Warrantly keys\warrantly-release.jks" "-Pandroid.injected.signing.store.password=$pw" "-Pandroid.injected.signing.key.alias=warrantly" "-Pandroid.injected.signing.key.password=$pw"
 cd ..
-Remove-Item Env:EXPO_PUBLIC_GMAIL_IMPORT
+Remove-Item Env:EXPO_PUBLIC_GMAIL_IMPORT, Env:EXPO_PUBLIC_OWNER_SHA256
 ```
+
+On first launch, activate this installation online using the Google account already published as the project contact in `docs/gmail-verification.md` and the README. A change to either file requires a fresh review of the pinned project metadata. In Settings, choose **Add Gmail account**, use the same address, approve read-only access and select the import period. The account selector is public build configuration. The app verifies the Google profile on activation and the mailbox for every new token. This is a local restriction on the signed app. It does not enforce a server-side policy on modified clients. Use the existing PIN or biometric lock to protect offline access to this installation. Deleting all data clears activation.
 
 The APK is `android/app/build/outputs/apk/release/app-release.apk`. It takes no over-the-air updates (see `app.config.js`), so rebuild it to update. Google shows the "unverified app" warning on connect.
 

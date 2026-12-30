@@ -9,6 +9,7 @@ import { listReturnPrompts, listWarranties, type Db, type Warranty } from '@/db/
 import { missingFrom } from '@/db/productTools';
 import { photoForWidget } from '@/documents';
 import i18n from '@/i18n';
+import { ownerReady } from '@/ownerActivation';
 import { isLockEnabled } from '@/lock/store';
 import { getThemeSetting, getWidgetConfigText, getWidgetNames, getWidgetPicks, getWidgetTrack, removeWidgetConfig } from '@/settings';
 import { todayYmd, urgency } from '@/warranty';
@@ -156,6 +157,9 @@ function Body({ data, cfg, layout, c }: { data: Data; cfg: WidgetConfig; layout:
 
 // Light, Dark, or both for System (Android then follows the phone).
 export async function renderFor(db: Db, info: Pick<WidgetInfo, 'widgetId' | 'width' | 'height' | 'screenInfo'>, cfg = widgetConfig(info.widgetId)): Promise<WidgetRepresentation> {
+  if (!ownerReady()) return <FlexWidget clickAction="OPEN_APP" style={{ backgroundColor: '#ffffff', padding: 14, borderRadius: 16 }}>
+    <TextWidget text="Warrantly" style={{ color: '#0B0D12', fontSize: 15 }} />
+  </FlexWidget>;
   const layout = widgetLayout(info.width, info.height, info.screenInfo?.fontScale ?? 1, cfg.actions);
   const data = await load(db, cfg, layout.rows);
   const theme = getThemeSetting();
