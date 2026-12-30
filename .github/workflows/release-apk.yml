@@ -1,33 +1,28 @@
-# Production Android builds. Only an exact version tag or an explicit manual release may publish.
-name: Release APK
+# Installable Android phone build from the tested revision. No release or update publication.
+name: Warrantly phone APK
 on:
   push:
-    tags: ['v[0-9]+.[0-9]+.[0-9]+']
-  workflow_dispatch:
-    inputs:
-      release:
-        description: Publish the GitHub release for this version
-        type: boolean
-        default: false
+    branches: ['build/phone-1.4.0-e9f3cbf']
+    paths: ['.github/workflows/release-apk.yml']
+permissions:
+  actions: read
+  contents: read
 jobs:
   android:
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    permissions:
-      actions: read
-      contents: write # publish the release on a tag
     steps:
       - uses: actions/checkout@v4
-      - name: Check release version and Android results
-        if: github.ref_type == 'tag' || inputs.release
+        with:
+          ref: e9f3cbf2c41bf39f77d7b7b312e75f40e30136b3
+          persist-credentials: false
+      - name: Confirm the tested app revision and Android results
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version=$(node -p "require('./app.json').expo.version")
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            [[ "$GITHUB_REF_NAME" == "v$version" ]]
-          fi
-          bash scripts/check-device.sh "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "e9f3cbf2c41bf39f77d7b7b312e75f40e30136b3"
+          test "$(git rev-parse HEAD^{tree})" = "04e925f6a6f4800e1e477b5e8140cc9f64fcb88e"
+          bash scripts/check-device.sh "$(git rev-parse HEAD)"
       - name: Free disk space
         run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /opt/hostedtoolcache/CodeQL
       - uses: actions/setup-java@v4
@@ -45,7 +40,6 @@ jobs:
           echo '/// <reference types="expo/types" />' > expo-env.d.ts
           npm run typecheck
       - name: Build and sign
-        # arm64-v8a and armeabi-v7a for phones; x86_64 so the same APK can be tested on an emulator.
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -54,7 +48,7 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
           npx expo prebuild --platform android --no-install
           cd android && ./gradlew assembleRelease --no-daemon \
-            -PreactNativeArchitectures=arm64-v8a,armeabi-v7a,x86_64 \
+            -PreactNativeArchitectures=arm64-v8a \
             -Pandroid.injected.signing.store.file="$RUNNER_TEMP/release.jks" \
             -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
             -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
@@ -62,16 +56,23 @@ jobs:
           rm "$RUNNER_TEMP/release.jks"
           version=$(node -p "require('../app.json').expo.version")
           cp app/build/outputs/apk/release/app-release.apk "../Warrantly-$version.apk"
-          # keytool cannot read APK signature scheme v2; apksigner can.
-          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "../Warrantly-$version.apk" | grep -i "SHA-1"
+      - name: Verify the phone APK
+        run: |
+          set -euo pipefail
+          apk="Warrantly-1.4.0.apk"
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/cert.txt"
+          grep -E '^Verified using|certificate (SHA-1|SHA-256) digest' "$RUNNER_TEMP/cert.txt"
+          grep -qi 'certificate SHA-1 digest: 38564377e1641e59ad9eb597d401f45071859f24$' "$RUNNER_TEMP/cert.txt"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+          grep -E "^(package:|native-code:|sdkVersion:|targetSdkVersion:)" "$RUNNER_TEMP/badging.txt"
+          grep -E "^package: " "$RUNNER_TEMP/badging.txt" | grep -F "name='dev.warrantly.app'" | grep -F "versionCode='10400'" | grep -Fq "versionName='1.4.0'"
+          grep -q "^native-code:.*'arm64-v8a'" "$RUNNER_TEMP/badging.txt"
+          sha256sum "$apk"
       - uses: actions/upload-artifact@v4
         with:
           name: warrantly-apk
-          path: Warrantly-*.apk
-      - name: Publish release
-        if: (github.event_name == 'push' && github.ref_type == 'tag') || inputs.release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          version=$(node -p "require('./app.json').expo.version")
-          gh release create "v$version" "Warrantly-$version.apk" --target "$GITHUB_SHA" --title "Warrantly $version" --notes-file "docs/release-notes/v$version.md"
+          path: Warrantly-1.4.0.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
