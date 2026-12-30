@@ -5,27 +5,41 @@ on:
   push:
     paths: ['.maestro/**', '.github/workflows/device-test.yml']
   workflow_dispatch:
+permissions:
+  contents: read
 jobs:
-  android:
+  build:
+    outputs:
+      apk: ${{ steps.apk.outputs.key }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+      # This is an unsigned-for-production emulator build. Reuse it for changes
+      # confined to the test flows. Release workflows always build separately.
+      - id: apk
+        run: echo "key=emulator-api34-v1-${{ hashFiles('app.json','app.config.*','index.*','package*.json','*.config.*','tsconfig.json','modules/**','patches/**','assets/**','plugins/**','src/**') }}" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: app.apk
+          key: ${{ steps.apk.outputs.key }}
       - name: Free disk space
+        if: steps.cache.outputs.cache-hit != 'true'
         # The app build and the emulator together outgrow the runner's free disk; drop unused toolchains.
         run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /opt/hostedtoolcache/CodeQL /usr/local/lib/node_modules/@angular
           df -h /
-      - name: Enable KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - uses: actions/setup-java@v4
+        if: steps.cache.outputs.cache-hit != 'true'
         with: { distribution: temurin, java-version: '17' }
       - uses: actions/setup-node@v4
-        with: { node-version: '22', cache: npm }
+        if: steps.cache.outputs.cache-hit != 'true'
+        with: { node-version: '24', cache: npm }
       - uses: gradle/actions/setup-gradle@v4
+        if: steps.cache.outputs.cache-hit != 'true'
       - name: Build the app (x86_64, from this commit)
+        if: steps.cache.outputs.cache-hit != 'true'
         # Built here, not on EAS: no build quota, and it always tests the pushed code. Over-the-air updates
         # are switched off in this build so it only ever runs its own bundle.
         run: |
@@ -36,10 +50,40 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk ../app.apk
           ./gradlew --stop
           cd .. && rm -rf android node_modules/.cache && df -h /
+  android:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [documents, library, sharing, recovery, lock]
+    env:
+      SUITE: ${{ matrix.suite }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: app.apk
+          key: ${{ needs.build.outputs.apk }}
+          fail-on-cache-miss: true
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: actions/setup-node@v4
+        if: matrix.suite == 'recovery'
+        with: { node-version: '24', cache: npm }
       - name: Test files and Maestro
         run: |
           pip install --quiet pillow
           python3 .maestro/fixtures.py
+          if [[ "$SUITE" == recovery ]]; then
+            npm ci
+            WARRANTLY_DEVICE_FIXTURE=1 node --test --test-name-pattern='Device fixture' tests/recovery.test.mjs
+          fi
           curl -fsSL "https://get.maestro.mobile.dev" | bash
           echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
       - uses: reactivecircus/android-emulator-runner@v2
@@ -53,5 +97,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: device-test
+          name: device-test-${{ matrix.suite }}
+          retention-days: 7
           path: out/

@@ -1141,7 +1141,8 @@
     "field_order": "Rendelésszám",
     "field_serial": "Sorozatszám",
     "field_price": "Ár",
-    "field_category": "Kategória"
+    "field_category": "Kategória",
+    "field_start": "Garancia kezdete"
   },
   "upgrade": {
     "legacy": "Régi számos címke. Keresd meg a terméket név alapján, és nyomtass új címkét a téves azonosítás elkerüléséhez.",
@@ -1171,7 +1172,7 @@
     "tooLarge": "Túl nagy a fájl. Használd a Drive-ot.",
     "inspect": "Jegyek és fájlok ellenőrzése",
     "partialWarning": "Fájlok hiányoznak. Próbáld újra vagy válassz másik mentést. Részleges visszaállításkor az automatikus mentés kikapcsol.",
-    "inventory": "{{tickets}} jegy · {{docs}} / {{total}} fájl ellenőrizve · {{reminders}} egyéni emlékeztető",
+    "inventory": "Jegyek száma {{tickets}} · Ellenőrzött fájlok {{docs}} / {{total}} · Egyéni emlékeztetők {{reminders}}",
     "partial": "Csak az elérhető adatok visszaállítása",
     "sample": "Mentett PDF megnyitása",
     "checkMove": "A régi telefon törlése előtt nyiss meg egy bizonylatot offline. Ellenőrizd a mentési és értesítési beállításokat.",
@@ -1200,6 +1201,22 @@
     "calendarRetry": "A Warrantly naptár törléséhez engedélyezd a naptárhozzáférést, majd próbáld újra.",
     "cleared": "Adatok törölve",
     "clearedDrive": "A telefon és a(z) {{account}} Drive-fiók Warrantly-mentései törölve. A már elküldött másolatok a címzetteknél maradnak.",
-    "clearedLocal": "A telefon adatai törölve. A Drive-mentések és a megosztott másolatok megmaradnak."
+    "clearedLocal": "A telefon adatai törölve. A Drive-mentések és a megosztott másolatok megmaradnak.",
+    "cleanup": "Felesleges Drive-fájlok keresése",
+    "cleanupDone": "Eltávolított felesleges fájlok · {{count}}",
+    "unsafeCleanup": "Nem sikerült minden mentést ellenőrizni. Próbáld újra, ha minden visszaállítási pont olvasható.",
+    "cleanupAsk": "Törölsz {{count}} titkosított fájlt a(z) {{account}} fiókból? Több mint egyhetesek, és egyetlen megőrzött mentés sem használja őket.",
+    "confirmDrive": "Végleg törlöd a helyi adatokat és a(z) {{account}} fiók Warrantly-mentéseit? A máshová mentett vagy küldött fájlok megmaradnak.",
+    "refresh": "A jegy megváltozott. A módosítás előtt nyisd meg újra.",
+    "compare": "Összevetés a nyugtával",
+    "checkPrice": "Több ár szerepel a nyugtán. Ellenőrizd az eredetit, és add meg a termékért fizetett összeget.",
+    "ambiguous": "Régi megosztás összehasonlítása",
+    "skip": "Tétel kihagyása",
+    "both": "Mindkettő megtartása",
+    "incoming": "Érkező",
+    "saved": "A telefonon",
+    "allowed": "Értesítések engedélyezve",
+    "request": "Engedély szükséges",
+    "newerBackup": "Frissítsd a Warrantlyt a mentés megnyitása előtt."
   }
 }

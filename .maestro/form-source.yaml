@@ -2,7 +2,6 @@ appId: dev.warrantly.app
 ---
 # Edit/copy links to a warranty that no longer exists show a message and a way back, never a dead or
 # blank form that could save a new warranty. Then an ordinary edit and copy still load and save.
-# Runs after ui-polish (the "Review kettle" warranty exists).
 - runFlow: fresh.yaml
 - runFlow: { file: create-ticket.yaml, env: { PRODUCT: "Review kettle", STORE: "Shop" } }
 - tapOn: { id: "save-ticket" }
@@ -23,6 +22,7 @@ appId: dev.warrantly.app
 - scrollUntilVisible: { element: { id: "edit-ticket" } }
 - tapOn: { id: "edit-ticket" }
 - extendedWaitUntil: { visible: "Edit ticket", timeout: 20000 }
+- scrollUntilVisible: { element: { id: "product_name" }, centerElement: true }
 - tapOn: { id: "product_name" }
 - eraseText
 - inputText: "Review kettle edited"

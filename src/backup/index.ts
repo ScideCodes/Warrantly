@@ -68,7 +68,7 @@ export function runBackup(db: Db, interactive: boolean, now = new Date(), onStep
       const paths = await allPaths(data, key);
       const inventory: NonNullable<BackupData['inventory']> = Object.create(null);
       const previous = listed.find(f => f.name.startsWith(BACKUP_PREFIX));
-      const last = previous ? await unseal(aead, await d.download(previous.id), async () => key).catch(() => null) : null;
+      const last = previous ? await d.download(previous.id).then(s => unseal(aead, s, async () => key)).catch(() => null) : null;
       const available = new Map(listed.map(f => [f.name, f.id]));
       let cursor = 0, done = 0;
       const checkAccount = () => {
@@ -107,6 +107,7 @@ export function runBackup(db: Db, interactive: boolean, now = new Date(), onStep
       await uploadAndPrune(d, `${BACKUP_PREFIX}${now.toISOString().replace(/[:.]/g, '-')}.json`, await seal(aead, key, stored.kdf, data));
       checkAccount();
       await db.withTransactionAsync(() => markBackedUp(db, changes, paths));
+      setSetting('verified_account', account ?? '');
       setSetting('verified_count', String(done));
       setSetting('last_backup_at', now.toISOString());
       setSetting('last_backup_error', '');
@@ -124,7 +125,8 @@ let running = false; // the list loads often; never start two uploads at once
 export async function runDueBackup(db: Db): Promise<void> {
   if (running) return;
   const interval = (getSetting('backup_interval') ?? 'weekly') as BackupInterval;
-  if (getSetting('backup_enabled') !== '1' || !hasBackupPassword() || !backupDue(getSetting('last_backup_at'), interval)) return;
+  const verified = getSetting('backup_account') && getSetting('backup_account') === getSetting('verified_account');
+  if (getSetting('backup_enabled') !== '1' || !hasBackupPassword() || (verified && !backupDue(getSetting('last_backup_at'), interval))) return;
   running = true;
   await runBackup(db, false)
     .catch(() => {}) // the error is saved and shown in Settings
@@ -138,11 +140,12 @@ export async function listBackups() {
 export const latestBackup = async () => (await listBackups())[0] ?? null;
 
 export const withBackupQueue = exclusive;
-export async function deleteDriveBackups() {
+export async function deleteDriveBackups(expected?: string) {
   if (!(await ensureDriveAccess(true))) throw new Error(i18n.t('backupErrors.driveNeeded'));
   const d = drive();
   const account = getSetting('backup_account');
   if (!account) throw new Error(i18n.t('backupErrors.driveNeeded'));
+  if (expected !== account) throw new Error(i18n.t('upgrade.accountChanged'));
   const owned = (name: string) => name.startsWith(BACKUP_PREFIX) || name.startsWith('warrantly-disconnect-') || /^doc-.*\.enc$/.test(name);
   for (const f of await d.list()) if (owned(f.name)) {
     if (getSetting('backup_account') !== account) throw new Error(i18n.t('upgrade.accountChanged'));
@@ -188,6 +191,7 @@ export const portableBackup = (db: Db, password: string) => exclusive(async () =
   }
   const paths = await allPaths(data, key);
   const docs: Record<string, string> = Object.create(null);
+  const inventory: NonNullable<BackupData['inventory']> = Object.create(null);
   let length = new TextEncoder().encode(JSON.stringify(data)).length;
   for (const path of paths) {
     if (!documentExists(path)) throw new Error(i18n.t('upgrade.missingBackup', { file: path }));
@@ -196,8 +200,9 @@ export const portableBackup = (db: Db, password: string) => exclusive(async () =
     length += Math.ceil(bytes.length / 3) * 4;
     if (length > PORTABLE_LIMIT * 0.72) throw new Error(i18n.t('upgrade.tooLarge'));
     docs[path] = toBase64(bytes);
+    inventory[path] = { name: path, hash: digest(bytes) };
   }
-  data.inventory = Object.fromEntries(paths.map(path => [path, { name: path, hash: digest(fromBase64(docs[path])) }]));
+  data.inventory = inventory;
   data.portable = docs;
   const text = await seal(aead, key, kdf, data);
   if (text.length > PORTABLE_LIMIT) throw new Error(i18n.t('upgrade.tooLarge'));
@@ -210,6 +215,10 @@ export function restoreBackup(db: Db, source: RecoverySource, password: string |
     const old = storedKey();
     const d = drive();
     const portable = typeof source !== 'string';
+    const account = getSetting('backup_account');
+    const checkAccount = () => {
+      if (!portable && getSetting('backup_account') !== account) throw new Error(i18n.t('upgrade.accountChanged'));
+    };
     const text = portable ? source.portable : await d.download(source);
     let next: StoredKey | undefined;
     const data = await unseal(aead, text, async kdf => {
@@ -222,6 +231,8 @@ export function restoreBackup(db: Db, source: RecoverySource, password: string |
     if (!next || data.app !== 'warrantly' || !Array.isArray(data.tables?.warranties) || !data.settings || (portable && !data.portable)) {
       throw new Error(i18n.t('upgrade.verifyFailed'));
     }
+    const schema = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version', []);
+    if (!Number.isInteger(data.schema) || data.schema > (schema?.user_version ?? 0)) throw new Error(i18n.t('upgrade.newerBackup'));
     const key = fromBase64(next.key);
     const paths = await allPaths(data, key);
     const listed = portable ? [] : await d.list();
@@ -237,7 +248,9 @@ export function restoreBackup(db: Db, source: RecoverySource, password: string |
     const originalSettings = settingsSnapshot();
     try {
       for (const [i, path] of paths.entries()) {
+        checkAccount();
         const ref = data.inventory?.[path];
+        if (data.inventory && (!ref || !ref.hash || !ref.name)) throw new Error(i18n.t('upgrade.verifyFailed'));
         const id = files.get(ref?.name ?? docBackupName(path));
         const available = documentExists(path) ? await readDocument(path).catch(() => null) : null;
         const remote = portable ? (data.portable?.[path] ? fromBase64(data.portable[path]) : null)
@@ -260,16 +273,18 @@ export function restoreBackup(db: Db, source: RecoverySource, password: string |
         }
         onStep?.({ step: 'docs', done: i + 1, total: paths.length });
       }
+      checkAccount();
       options.counts?.(counts);
       if (options.inspect || (counts.missing.length && !options.partial)) return counts.missing.length;
       onStep?.({ step: 'restore' });
       const selected = next;
       try {
-        await restoreDb(db, data, async () => {
+        await restoreDb(db, data, async tx => {
           if (old && old.key !== selected.key && data.tables.disconnect_backups === undefined) {
-            await resealDisconnectBackups(db, aead, fromBase64(old.key), key, selected.kdf);
+            await resealDisconnectBackups(tx, aead, fromBase64(old.key), key, selected.kdf);
           }
-          await markBackedUp(db, portable || counts.missing.length ? -1 : await changeCount(db), [...cloud]);
+          await markBackedUp(tx, portable || counts.missing.length ? -1 : await changeCount(tx), [...cloud]);
+          checkAccount();
           applySnapshot(data.settings);
           SecureStore.setItem(KEY, JSON.stringify(selected));
         });
@@ -281,6 +296,7 @@ export function restoreBackup(db: Db, source: RecoverySource, password: string |
         throw error;
       }
       if (portable || counts.missing.length) setSetting('backup_enabled', '0');
+      setSetting('verified_account', portable || counts.missing.length ? '' : account ?? '');
       setSetting('verified_count', String(cloud.size));
       setSetting('last_backup_at', portable || counts.missing.length ? '' : data.createdAt);
       setSetting('last_backup_error', '');
@@ -330,4 +346,48 @@ export async function restoreDisconnected(db: Db, account: Account): Promise<voi
   if (!savedAccount) throw new Error(i18n.t('backupErrors.damaged'));
   const rows: AccountRows = { account: savedAccount, warranties: data.tables.warranties ?? [], sources: data.tables.sources ?? [], attachments: data.tables.attachments, history: data.tables.history, claims: data.tables.claims, custom_reminders: data.tables.custom_reminders };
   await restoreAccount(db, account.id, rows);
+}
+
+export interface CleanupReview { account: string; ids: string[] }
+
+// Only new, uniquely named objects are eligible. Never infer ownership from a user filename.
+// Older, unreadable or detached records can block cleanup but cannot cause loss of a receipt.
+export function reviewDriveCleanup(approved?: CleanupReview, now = Date.now()) {
+  return exclusive(async (): Promise<CleanupReview> => {
+    const stored = storedKey();
+    if (!stored || !(await ensureDriveAccess(true))) throw new Error(i18n.t('backupErrors.driveNeeded'));
+    const account = getSetting('backup_account');
+    if (!account || (approved && approved.account !== account)) throw new Error(i18n.t('upgrade.accountChanged'));
+    const key = fromBase64(stored.key);
+    const d = drive();
+    const files = await d.list();
+    const manifests = files.filter(f => f.name.startsWith(BACKUP_PREFIX) || f.name.startsWith('warrantly-disconnect-'));
+    if (!manifests.some(f => f.name.startsWith(BACKUP_PREFIX))) throw new Error(i18n.t('upgrade.unsafeCleanup'));
+    const used = new Set<string>();
+    for (const manifest of manifests) {
+      const data = await unseal(aead, await d.download(manifest.id), async () => key);
+      if (data.app !== 'warrantly' || !Array.isArray(data.tables?.warranties) || data.schema > 17) {
+        throw new Error(i18n.t('upgrade.unsafeCleanup'));
+      }
+      for (const path of await allPaths(data, key)) {
+        const name = data.inventory?.[path]?.name;
+        if (manifest.name.startsWith('warrantly-disconnect-') && !name) throw new Error(i18n.t('upgrade.unsafeCleanup'));
+        if (data.inventory && !name) throw new Error(i18n.t('upgrade.unsafeCleanup'));
+        used.add(name ?? docBackupName(path));
+      }
+      for (const ref of Object.values(data.inventory ?? {})) used.add(ref.name);
+    }
+    const ids = files.filter(f => /^doc-v2-[a-f0-9]{24}\.enc$/.test(f.name) && !used.has(f.name) &&
+      Date.parse(f.createdTime) < now - 7 * 86400000).map(f => f.id);
+    if (!approved) return { account, ids };
+    const accepted = ids.filter(id => approved.ids.includes(id));
+    // Cancel if another device created a snapshot while we were checking references.
+    const allIds = (list: typeof files) => list.map(f => f.id).sort().join(',');
+    if (allIds(files) !== allIds(await d.list())) throw new Error(i18n.t('upgrade.unsafeCleanup'));
+    for (const id of accepted) {
+      if (account !== getSetting('backup_account')) throw new Error(i18n.t('upgrade.accountChanged'));
+      await d.remove(id);
+    }
+    return { account, ids: accepted };
+  });
 }

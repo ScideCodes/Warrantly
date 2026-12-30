@@ -1,0 +1,27 @@
+appId: dev.warrantly.app
+---
+- runFlow: fresh.yaml
+- openLink: warrantly://restore?file=1
+- tapOn: "Open a transfer file"
+- runFlow: { file: pick-file.yaml, env: { FILE: fixture-transfer.json } }
+- extendedWaitUntil: { visible: { id: "restore-password" }, timeout: 20000 }
+- tapOn: { id: "restore-password" }
+- inputText: "Receipt1234"
+- hideKeyboard
+- tapOn: { id: "check-transfer" }
+- extendedWaitUntil: { visible: "Tickets 1 .*Files verified 1 / 1 .*Personal reminders 1", timeout: 60000 }
+- takeScreenshot: transfer-preview
+- scrollUntilVisible: { element: { id: "apply-transfer" }, centerElement: true }
+- tapOn: { id: "apply-transfer" }
+- tapOn: "Replace"
+- extendedWaitUntil: { visible: { id: "sample-pdf" }, timeout: 60000 }
+- takeScreenshot: transfer-applied
+- tapOn: { id: "sample-pdf" }
+- extendedWaitUntil: { visible: { id: "pdf-canvas" }, timeout: 30000 }
+- takeScreenshot: transfer-sample
+- back
+- tapOn: { id: "finish-transfer" }
+- extendedWaitUntil: { visible: "Offline kettle.*", timeout: 30000 }
+- stopApp
+- launchApp
+- extendedWaitUntil: { visible: "Offline kettle.*", timeout: 30000 }

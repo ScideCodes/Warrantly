@@ -1,6 +1,5 @@
 appId: dev.warrantly.app
 ---
-# Reuse ui-polish's library. Font-scale changes can recreate the Android activity.
 # run.sh sets 360dp width and system font_scale=1.6 before launching this flow.
 - runFlow: seed-proof.yaml
 - extendedWaitUntil: { visible: "Search warranties", timeout: 20000 }

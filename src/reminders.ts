@@ -17,6 +17,11 @@ Notifications.setNotificationHandler({
   handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }),
 });
 
+export async function notificationPermission() {
+  const { granted, canAskAgain } = await Notifications.getPermissionsAsync();
+  return granted ? 'allowed' : canAskAgain ? 'request' : 'denied';
+}
+
 let channelsReady = false;
 async function ensureChannels() {
   if (channelsReady || Platform.OS !== 'android') return;
@@ -102,7 +107,8 @@ async function reschedule(db: Db): Promise<void | 'denied'> {
     if (day.length === 1) return day[0];
     const urgent = day.find(j => j.channelId === 'expiry') ?? day[0];
     return { ...urgent, priority: Math.min(...day.map(j => j.priority)),
-      content: { title: i18n.t('upgrade.digest', { count: day.length }), data: { url: '/' },
+      content: { title: isLockEnabled() ? i18n.t('reminder.privateTitle') : i18n.t('upgrade.digest', { count: day.length }),
+        data: { url: `/reminder-day?date=${todayYmd(urgent.date)}` },
         body: isLockEnabled() ? i18n.t('reminder.custom') : day.map(j => [j.content.title, j.content.body].join(' — ')).join('\n').slice(0, 1000) } };
   }).sort((a,b) => a.priority - b.priority || +a.date - +b.date).slice(0,60).sort((a,b) => +a.date - +b.date);
   const key = JSON.stringify(jobs);
@@ -169,7 +175,31 @@ export function useReminderTaps(): void {
   useEffect(() => {
     const url = last?.notification.request.content.data?.url;
     if (typeof url !== 'string' || last?.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return;
-    if (here.current !== url) router.push(url as Href); // that warranty already open: no second copy on the stack
+    const target = /^\/warranty\/\d+$/.test(url) ? '/legacy-sticker' : url;
+    if (here.current !== target) router.push(target as Href); // that warranty already open: no second copy on the stack
     void Notifications.clearLastNotificationResponseAsync(); // so the next app open does not navigate again
   }, [last]);
+}
+
+// Expand the delivery date from live records after unlock. No receipt contents or private notes
+// need to be attached to a notification deep link.
+export async function remindersOnDay(db: Db, date: string) {
+  const enabled = getRemindersEnabled();
+  const returns = enabled && getReturnRemindersEnabled();
+  const list = (await listWarranties(db, 'complete')).map(w => ({ ...w, return_by: returns ? returnDeadline(w) : null }));
+  const items = new Map(list.map(w => [w.id, w]));
+  const custom = (await plannedCustomReminders(db)).filter(c => c.date === date);
+  const plan = reminderPlan(list, date, Number.MAX_SAFE_INTEGER, enabled ? reminderDays(getReminderGroups()) : [],
+    custom.map(c => ({ warrantyId: c.warranty_id, date: c.date })));
+  const rows = new Map<number, { key: string; title: string; notes: string[] }>();
+  for (const r of plan) {
+    if (r.date !== date) continue;
+    const w = items.get(r.warrantyId)!;
+    const row = rows.get(w.id) ?? { key: w.public_id!, title: w.product_name || w.store_name, notes: [] as string[] };
+    if (r.kind === 'expiry') row.notes.push(r.daysLeft ? i18n.t('reminder.daysLeft', { count: r.daysLeft }) : i18n.t('reminder.today'));
+    else if (r.kind === 'return') row.notes.push(i18n.t('reminder.returnSoon', { count: r.daysLeft }));
+    rows.set(w.id, row);
+  }
+  for (const c of custom) rows.get(c.warranty_id)?.notes.push(c.note || i18n.t('reminder.custom'));
+  return [...rows.values()];
 }

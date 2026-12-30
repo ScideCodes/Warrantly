@@ -118,7 +118,7 @@ export function pricedLines(lines: string[]) {
     const found = amounts(line);
     if (!found.length) return [];
     const name = line.slice(0, found[0].at).replace(/\s+[1-9](?:\s*(?:db|pcs|[x×]))?\s*$/i, '').replace(/[\s:|-]+$/, '').trim();
-    return /\p{L}{3}/u.test(name) ? [{ name: name.replace(/\s+/g, ' '), price: Math.max(...found.map((f) => f.price)), currency: found.at(-1)!.currency, ambiguous: new Set(found.map(f => f.currency)).size > 1 }] : [];
+    return /\p{L}{3}/u.test(name) ? [{ name: name.replace(/\s+/g, ' '), price: Math.max(...found.map((f) => f.price)), currency: found.at(-1)!.currency, ambiguous: new Set(found.map(f => f.currency + ':' + f.price)).size > 1 }] : [];
   });
 }
 function findPricedProduct(lines: string[]): string | null {

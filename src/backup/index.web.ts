@@ -13,6 +13,7 @@ export const disconnectBackupDate = async (_db: Db, _email: string): Promise<str
 export const restoreDisconnected = async (_db: Db, _account: Account): Promise<void> => {};
 export const deleteDriveBackups = async (): Promise<void> => {};
 
+export const reviewDriveCleanup = async () => { throw new Error('Android only'); };
 export const PORTABLE_LIMIT = 48 * 1024 * 1024;
 export const listBackups = async () => [];
 export const portableBackup = async () => { throw new Error('Android only'); };

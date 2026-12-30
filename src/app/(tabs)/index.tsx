@@ -204,14 +204,29 @@ export default function Home() {
 
   const today = todayYmd();
   const words = useMemo(() => plain(searchQuery).split(/\s+/).filter(Boolean), [searchQuery]);
-  // Search: name, store, order and serial number, and (once read) the text of the documents.
+  const searchText = useMemo(() => {
+    const text = new Map<number, string>();
+    if (!words.length) return text;
+    const groups = new Map<number, string[]>();
+    const list = [...warranties, ...archived];
+    for (const w of list) {
+      const value = plain(`${w.product_name ?? ''} ${w.store_name} ${w.order_number ?? ''} ${serialSummary(w) ?? ''}`);
+      text.set(w.id, value);
+      if (w.bundle_id) {
+        const parts = groups.get(w.bundle_id) ?? [];
+        parts.push(value);
+        groups.set(w.bundle_id, parts);
+      }
+    }
+    const groupText = new Map([...groups].map(([key, parts]) => [key, parts.join(' ')]));
+    for (const w of list) if (w.bundle_id) text.set(w.id, groupText.get(w.bundle_id)!);
+    return text;
+  }, [warranties, archived, words.length]);
   const matches = useCallback((w: Warranty) => {
     if (!words.length) return true;
-    const bundled = w.bundle_id ? warranties.filter((b) => b.bundle_id === w.bundle_id && b.id !== w.id) : [];
-    const bundledText = bundled.map((b) => `${b.product_name ?? ''} ${b.store_name} ${b.order_number ?? ''} ${serialSummary(b) ?? ''}`).join(' ');
-    const text = plain(`${w.product_name ?? ''} ${w.store_name} ${w.order_number ?? ''} ${serialSummary(w) ?? ''} ${bundledText}`);
-    return words.every((word) => text.includes(word)) || (textHits.q === searchQuery && textHits.hits.has(w.id));
-  }, [words, textHits, searchQuery, warranties]);
+    const text = searchText.get(w.id) ?? '';
+    return words.every(word => text.includes(word)) || (textHits.q === searchQuery && textHits.hits.has(w.id));
+  }, [words, textHits, searchQuery, searchText]);
   // A filter, quick-filter or sort tap redraws its chip and closes the sheet first; the list swap
   // (new rows mounting) renders after, interruptibly, so the tap does not stall a 120 Hz frame.
   const listFilter = useDeferredValue(filter);
@@ -227,16 +242,17 @@ export default function Home() {
         bundleMap.set(item.bundle_id, arr);
       }
     }
-    const isBundleLead = (item: Warranty): boolean => {
-      if (!item.bundle_id || listFilter.kind !== 'all' || listQuick || searchQuery.trim()) return true;
-      const group = bundleMap.get(item.bundle_id);
-      if (!group || group.length <= 1) return true;
-      const activeMembers = group.filter(w => w.end_date >= today);
-      const firstDate = activeMembers.reduce((date,w) => w.end_date < date ? w.end_date : date, '9999-12-31');
-      const preferred = group.find(w => w.id === getBundleLead(item.bundle_id!, group));
-      const leadId = preferred?.end_date === firstDate || !activeMembers.length ? preferred?.id : activeMembers.find(w => w.end_date === firstDate)?.id;
-      return item.id === leadId;
-    };
+    const leads = new Map<number, number>();
+    for (const [id, group] of bundleMap) {
+      const preferred = getBundleLead(id, group);
+      const soonest = group.reduce<Warranty | undefined>((first, w) => {
+        if (w.end_date < today) return first;
+        return !first || w.end_date < first.end_date || (w.end_date === first.end_date && w.id === preferred) ? w : first;
+      }, undefined);
+      leads.set(id, soonest?.id ?? preferred);
+    }
+    const isBundleLead = (item: Warranty): boolean =>
+      !item.bundle_id || listFilter.kind !== 'all' || !!listQuick || !!searchQuery.trim() || leads.get(item.bundle_id) === item.id;
     const leadBase = base.filter(isBundleLead);
     const hiddenBase = base.filter((item) => !isBundleLead(item));
     const common = {

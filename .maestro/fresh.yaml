@@ -3,13 +3,14 @@ appId: dev.warrantly.app
 - launchApp:
     clearState: true
     permissions: { all: allow }
-- extendedWaitUntil: { visible: { id: "welcome-manual" }, timeout: 90000 }
+- extendedWaitUntil: { visible: { id: "welcome-scan" }, timeout: 90000 }
 - scrollUntilVisible: { element: { id: "welcome-name" }, centerElement: true }
 - tapOn: { id: "welcome-name" }
 - inputText: "Tester"
 - hideKeyboard
 - scrollUntilVisible: { element: { id: "welcome-continue" } }
 - tapOn: { id: "welcome-continue" }
+- scrollUntilVisible: { element: { id: "welcome-later" }, centerElement: true }
 - tapOn: { id: "welcome-later" }
 - extendedWaitUntil: { visible: { id: "tab-settings" }, timeout: 30000 }
 - tapOn: { id: "tab-settings" }

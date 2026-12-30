@@ -11,7 +11,7 @@ import { ActivityIndicator, Animated, FlatList, Image, Linking, Platform, StyleS
 import { useTranslation } from 'react-i18next';
 import { Field, Section } from '@/components/Section';
 import { Sheet, SheetBody, SheetFrame, type SheetSection } from '@/components/Sheet';
-import { rebuild, rebuildPrompt, type Change, type Rebuild } from '@/smartRebuild';
+import { compareReceipt, selectedChanges, type RebuildField, rebuild, rebuildPrompt, type Change, type Rebuild } from '@/smartRebuild';
 import { askNano } from '@/ocr';
 import { agoLabel, CATEGORY_TILE, daysLabel, displayName, formatDate, formatMoney, lengthLabel, urgencyColor, WarrantyRow } from '@/components/WarrantyRow';
 import { Barcode, TearLine } from '@/components/Ticket';
@@ -114,6 +114,7 @@ export default function WarrantyDetail() {
   const draft = useRef(new DocumentDraft(deleteDocuments));
   const [documentBusy, setDocumentBusy] = useState<number | 'attach' | 'share' | null>(null);
   const [rebuilding, setRebuilding] = useState(false);
+  const [checked, setChecked] = useState(new Set<RebuildField>());
   const [proposal, setProposal] = useState<Rebuild | null>(null);
   useEffect(() => {
     mounted.current = true;
@@ -194,17 +195,27 @@ export default function WarrantyDetail() {
     setDocs(await listAttachments(db, w!.id));
   }
   // The phone's AI reads the receipt and the saved fields again; nothing is saved until "Keep changes".
-  async function smartRebuild() {
+  async function smartRebuild(compareOnly = false) {
     setRebuilding(true);
     try {
       const d = docs.find((x) => x.label === 'receipt') ?? docs[0];
       // No readable document: the saved fields alone can still be tidied.
       const receipt = d && documentExists(d.local_path) ? await readImportDocument(d.local_path, () => !mounted.current).catch(() => '') : '';
+      if (compareOnly) {
+        if (!mounted.current) return;
+        if (!receipt.trim()) return showAlert(t('importReview.noText'));
+        const differences = compareReceipt(w!, receipt, todayYmd());
+        if (!differences.changes.length) return showAlert(t('rebuild.nothing'));
+        setChecked(new Set());
+        setProposal(differences);
+        return;
+      }
       const answer = await askNano(rebuildPrompt(w!, receipt));
       if (!mounted.current) return;
       if (!answer) return showAlert(t('rebuild.notReady'));
       const result = rebuild(w!, answer, receipt, todayYmd());
       if (!result.changes.length) return showAlert(t('rebuild.nothing'));
+      setChecked(new Set());
       setProposal(result);
     } catch (e) {
       if (mounted.current) showAlert(t('rebuild.failed', { detail: e instanceof Error ? e.message : String(e) }));
@@ -217,7 +228,9 @@ export default function WarrantyDetail() {
     setProposal(null);
     try {
       const db = await getDb();
-      await updateWarranty(db, w!.id, next.input, undefined, false);
+      const latest = await getWarranty(db, w!.id);
+      if (!latest || latest.public_id !== w!.public_id || latest.updated_at !== w!.updated_at) throw new Error(t('upgrade.refresh'));
+      await updateWarranty(db, latest.id, selectedChanges(latest, next, checked), undefined, false);
       void rescheduleReminders(db).catch(() => {});
       await reloadExtras();
     } catch (e) {
@@ -226,7 +239,7 @@ export default function WarrantyDetail() {
   }
   const shownValue = (c: Change, value: string) => {
     if (!value) return t('rebuild.empty');
-    if (c.field === 'date') return date(value);
+    if (c.field === 'date' || c.field === 'start') return date(value);
     if (c.field === 'category') return t(`category.${value}`);
     return value;
   };
@@ -631,6 +644,7 @@ export default function WarrantyDetail() {
             <Button kind="secondary" title={t('detail.originalReceipt')} icon="document-text-outline" disabled={documentBusy !== null}
               onPress={() => { const d = docs.find((x) => x.label === 'receipt') ?? docs[0]; if (d) viewDocument(d); else setSheet('add'); }} />
             <Button kind="secondary" title={t('detail.editTicket')} icon="create-outline" testID="edit-ticket" onPress={() => router.push({ pathname: '/warranty/edit', params: { id: String(w.id) } })} />
+            {docs.length > 0 && <Button kind="secondary" title={t('upgrade.compare')} icon="receipt-outline" testID="compare-receipt" disabled={rebuilding || documentBusy !== null} onPress={() => void smartRebuild(true)} />}
             <Button kind="secondary" title={t(rebuilding ? 'rebuild.working' : 'rebuild.button')} icon="sparkles-outline" testID="smart-rebuild" disabled={rebuilding || documentBusy !== null} onPress={() => void smartRebuild()} />
           </View>
         }
@@ -842,14 +856,20 @@ export default function WarrantyDetail() {
       <SheetFrame open={proposal !== null} onClose={() => setProposal(null)} title={t('rebuild.title')}>
         <SheetBody>
           {proposal?.changes.map((c) => (
-            <View key={c.field} style={styles.change} accessible>
+            <Pressable key={c.field} style={styles.change} accessibilityRole="checkbox" accessibilityState={{ checked: checked.has(c.field) }}
+              onPress={() => setChecked(current => {
+                const next = new Set(current);
+                if (next.has(c.field)) next.delete(c.field); else next.add(c.field);
+                return next;
+              })}>
+              <AppIcon name={checked.has(c.field) ? 'checkbox' : 'square-outline'} size={22} color={colors.tint} />
               <Text style={styles.changeField}>{t(`rebuild.field_${c.field}`)}</Text>
               <Text style={styles.changeBefore}>{shownValue(c, c.before)}</Text>
               <Text style={styles.changeAfter}>{shownValue(c, c.after)}</Text>
-            </View>
+            </Pressable>
           ))}
           <View style={{ gap: 8 }}>
-            <Button title={t('rebuild.keep')} testID="rebuild-keep" onPress={() => void keepRebuild()} />
+            <Button title={t('rebuild.keep')} testID="rebuild-keep" disabled={!checked.size} onPress={() => void keepRebuild()} />
             <Button kind="secondary" title={t('rebuild.revert')} testID="rebuild-revert" onPress={() => setProposal(null)} />
           </View>
         </SheetBody>

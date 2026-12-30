@@ -16,7 +16,7 @@ import { applyTheme, colors, TYPE, themed } from '@/theme';
 
 import * as DocumentPicker from 'expo-document-picker';
 import { File } from 'expo-file-system';
-import { getSetting, getUsername, setUsername } from '@/settings';
+import { clearRecent, getSetting, getUsername, setUsername } from '@/settings';
 import { updateWidget } from '@/widget';
 
 // Never replace the live database until the selected snapshot has passed a read-only check.
@@ -70,6 +70,7 @@ export default function Restore() {
       const db = await getDb();
       const missing = await restoreBackup(db, source, password || null, setStep, { inspect, partial, counts: setCounts });
       if (inspect || (missing && !partial)) return;
+      clearRecent();
       setDone(true);
       setSource(null);
       setPassword('');
@@ -103,20 +104,20 @@ export default function Restore() {
       <Text style={styles.title}>{name}</Text>
       <Group style={styles.panel}>
         <Text style={styles.label} nativeID="restore-pw">{t('restore.password')}</Text>
-        <Input value={password} editable={!busy} onChangeText={v => { setPassword(v); setCounts(null); }} secureTextEntry autoCapitalize="none" accessibilityLabelledBy="restore-pw" />
+        <Input testID="restore-password" value={password} editable={!busy} onChangeText={v => { setPassword(v); setCounts(null); }} secureTextEntry autoCapitalize="none" accessibilityLabelledBy="restore-pw" />
         <Text style={styles.hint}>{t('restore.passwordHint')}</Text>
       </Group>
-      <Button kind="secondary" title={t('upgrade.inspect')} disabled={busy} onPress={() => void check(true)} />
+      <Button testID="check-transfer" kind="secondary" title={t('upgrade.inspect')} disabled={busy} onPress={() => void check(true)} />
     </>}
     {busy && <View style={styles.row}><ActivityIndicator color={colors.tint} /><Text style={styles.hint}>{step ? backupStepText(t, step) : t('restore.working')}</Text></View>}
     {counts && <>
       <Text style={styles.title}>{t('upgrade.inventory', { tickets: counts.tickets, docs: counts.verified, total: counts.total, reminders: counts.reminders })}</Text>
       {!!counts.missing.length && <Text style={styles.error}>{t('upgrade.partialWarning') + '\n' + counts.missing.slice(0, 8).join('\n')}</Text>}
-      {!done && <Button title={t(counts.missing.length ? 'upgrade.partial' : 'restore.button')} disabled={busy} onPress={confirm} />}
+      {!done && <Button testID="apply-transfer" title={t(counts.missing.length ? 'upgrade.partial' : 'restore.button')} disabled={busy} onPress={confirm} />}
       {done && <>
         <Text style={styles.body}>{t('upgrade.checkMove')}</Text>
-        {counts.sample && <Button kind="secondary" title={t('upgrade.sample')} onPress={() => router.push({ pathname: '/document', params: { path: counts.sample!, title: t('upgrade.sample') } })} />}
-        <Button title={t('upgrade.finish')} onPress={() => router.dismissTo('/')} />
+        {counts.sample && <Button testID="sample-pdf" kind="secondary" title={t('upgrade.sample')} onPress={() => router.push({ pathname: '/document', params: { path: counts.sample!, title: t('upgrade.sample') } })} />}
+        <Button testID="finish-transfer" title={t('upgrade.finish')} onPress={() => router.dismissTo('/')} />
       </>}
     </>}
     {message ? <Text style={styles.error} accessibilityLiveRegion="polite">{message}</Text> : null}

@@ -2,7 +2,7 @@
 // Synthetic records and platform adapters. Use WARRANTLY_BENCH=1 for the optional timing sample.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { registerHooks } from 'node:module';
@@ -38,6 +38,15 @@ async function fresh(t) {
 // orchestration, file naming, serialisation, reminder planning and undo queue come from src/.
 // The crypto adapter runs ordinary AES-GCM on synthetic data, like the repository's Node tests.
 const adapters = {
+  'expo-sqlite/kv-store': `export default {
+    getItemSync: k => globalThis.warrantlyTest.settings.get(k) ?? null,
+    setItemSync: (k,v) => globalThis.warrantlyTest.settings.set(k,v),
+    removeItemSync: k => globalThis.warrantlyTest.settings.delete(k)
+  };`,
+  'expo-calendar': `
+    export const EntityTypes = {EVENT:'event'};
+    export const getCalendarPermissions = async () => ({status:globalThis.warrantlyTest.denied ? 'denied':'granted'});
+    export const getCalendars = async () => globalThis.warrantlyTest.calendars;`,
   'expo-crypto': `
     import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
     export const AESEncryptionKey = {import: async key => key};
@@ -93,7 +102,8 @@ const adapters = {
   './drive.ts': `
     export const BACKUP_PREFIX = 'warrantly-backup-';
     export const driveClient = () => ({
-      list: async () => globalThis.warrantlyTest.cloud.map(({id,name}) => ({id,name})),
+      list: async () => globalThis.warrantlyTest.cloud.map(({id,name,createdTime}) => ({id,name,createdTime})),
+      remove: async id => {const t = globalThis.warrantlyTest; t.cloud = t.cloud.filter(f => f.id !== id);},
       upload: async (name,data) => {
         const {cloud} = globalThis.warrantlyTest;
         const id = 'file-' + cloud.length;
@@ -116,9 +126,11 @@ const hooks = registerHooks({
 const undo = await load('undo.ts');
 const backup = await load('backup/index.ts');
 const reminders = await load('reminders.ts');
+const calendar = await load('calendarSync.ts');
+const realSettings = await load('settings.ts');
 hooks.deregister();
 function world(t,db) {
-  const s = {db, secure:new Map(), disk:new Map(), cloud:[], settings:new Map(), alerts:true, jobs:[], calendar:[]};
+  const s = {db, secure:new Map(), disk:new Map(), cloud:[], settings:new Map([['backup_account','test@example.org']]), alerts:true, jobs:[], calendar:[]};
   globalThis.warrantlyTest = s;
   t.after(() => { delete globalThis.warrantlyTest; });
   return s;
@@ -495,4 +507,161 @@ test('An unchanged alert plan checks permission again and uses durable links',as
   s.denied = true;
   assert.equal(await reminders.rescheduleReminders(db),'denied');
   assert.equal(s.jobs.length,0);
+});
+
+test('Legacy receipts can be compared, skipped, imported separately, or cancelled before writes',async t => {
+  const {planLegacyImport} = await load('legacyShare.ts');
+  const db = await fresh(t);
+  await repo.addManual(db,row);
+  const old = [{warranty:{...row,warranty_months:36},history:[],documents:[]}];
+  assert.equal(await planLegacyImport(db,old,async () => 'cancel'),null);
+  const skip = await planLegacyImport(db,old,async () => 'skip');
+  assert.equal(skip.accepted.length,0);
+  const both = await planLegacyImport(db,old,async (a,b) => {
+    assert.equal(a.warranty_months,24); assert.equal(b.warranty_months,36); return 'both';
+  });
+  assert.equal(await repo.importShared(db,both.accepted,async () => null,undefined,both.keep),1);
+  assert.equal((await repo.listWarranties(db,'complete')).length,2);
+});
+
+test('Correct only the approved price and start on a previously misread receipt',async t => {
+  const {compareReceipt,selectedChanges} = await load('smartRebuild.ts');
+  const db = await fresh(t);
+  const id = await repo.addManual(db,{...row,price:19999000,currency:'HUF',notes:'keep this'});
+  const w = await repo.getWarranty(db,id);
+  const diff = compareReceipt(w,receipt.replace('199 990 Ft','199 990,00 Ft'),today);
+  assert.deepEqual(diff.changes.map(c => c.field),['start','price','serial']);
+  assert.equal((await repo.getWarranty(db,id)).price,19999000);
+  await repo.updateWarranty(db,id,selectedChanges(w,diff,new Set(['price','start'])),undefined,false);
+  const saved = await repo.getWarranty(db,id);
+  assert.deepEqual([saved.price,saved.warranty_start_date,saved.serial_number,saved.notes],[199990,'2026-01-17',null,'keep this']);
+});
+
+test('Multiple printed amounts on an item require the purchaser to supply a price',() => {
+  const d = reviewDraft('Shop\nSamsung TV  100 000 Ft  99 990 Ft\n2026.01.10.',today);
+  assert.equal(d.products[0].checkPrice,true);
+  assert.equal(d.products[0].price,undefined);
+});
+
+test('Expanding a grouped day restores all tickets and personal notes within 60 slots',async t => {
+  const db = await fresh(t), s = world(t,db);
+  const date = '2035-02-10';
+  for(let i=0;i<65;i++) {
+    const id = await repo.addManual(db,{...row,product_name:'Part '+i});
+    await dbTools.addCustomReminder(db,id,date,'Review '+i);
+  }
+  await reminders.cancelReminders();
+  await reminders.rescheduleReminders(db);
+  assert.ok(s.jobs.length<=60);
+  assert.ok(s.jobs.some(j => j.content.data.url==='/reminder-day?date='+date));
+  const rows = await reminders.remindersOnDay(db,date);
+  assert.equal(rows.length,65);
+  assert.ok(rows.some(r => r.notes.includes('Review 64')));
+});
+
+test('Drive cleanup protects current and disconnected backups, observes a grace period and asks twice',async t => {
+  const {s,manifest} = await savedBackup(t);
+  const now = Date.parse('2030-01-20');
+  for(const entry of s.cloud) entry.createdTime = '2030-01-01';
+  const keep = s.cloud.map(f => f.id);
+  s.cloud.push({name:'doc-v2-'+'f'.repeat(24)+'.enc',id:'orphan',createdTime:'2030-01-01'});
+  s.cloud.push({name:'doc-v2-'+'1'.repeat(24)+'.enc',id:'recent',createdTime:'2030-01-19'});
+  s.cloud.push({name:'doc-other.enc',id:'older',createdTime:'2030-01-01'});
+  const review = await backup.reviewDriveCleanup(undefined,now);
+  assert.deepEqual(review.ids,['orphan']);
+  assert.ok(s.cloud.some(f => f.id==='orphan'));
+  s.cloud.push({...manifest,id:'unreadable',name:'warrantly-disconnect-older.json',data:'broken'});
+  await assert.rejects(backup.reviewDriveCleanup(review,now));
+  assert.ok(s.cloud.some(f => f.id==='orphan'));
+  s.cloud.pop();
+  s.settings.set('backup_account','another@example.org');
+  await assert.rejects(backup.reviewDriveCleanup(review,now),/accountChanged/);
+  s.settings.set('backup_account',review.account);
+  await backup.reviewDriveCleanup(review,now);
+  assert.deepEqual(s.cloud.map(f => f.id),[...keep,'recent','older']);
+});
+
+test('Erasing backups verifies the selected account and leaves unrelated Drive files untouched',async t => {
+  const {s} = await savedBackup(t);
+  s.cloud.push({id:'mine',name:'manual.pdf'});
+  await assert.rejects(backup.deleteDriveBackups('elsewhere@example.org'),/accountChanged/);
+  assert.equal(s.cloud.length,3);
+  assert.equal(await backup.deleteDriveBackups('test@example.org'),'test@example.org');
+  assert.deepEqual(s.cloud,[{id:'mine',name:'manual.pdf'}]);
+});
+
+test('A damaged manifest is rejected before deleting any old backup',async () => {
+  const {uploadAndPrune} = await load('backup/drive.ts');
+  const deleted = [];
+  const d = {upload:async () => 'id',download:async () => 'wrong bytes',
+    list:async () => Array.from({length:6},(_,i) => ({name:'warrantly-backup-'+i,id:i})),remove:async id => deleted.push(id)};
+  await assert.rejects(uploadAndPrune(d,'warrantly-backup-new','expected bytes'),/read-back/);
+  assert.deepEqual(deleted,[]);
+});
+
+test('Calendar cleanup keeps the link on denial or failure, and deletes only the linked calendar on retry', async t => {
+  const s = world(t,await fresh(t));
+  s.settings.set('calendar_sync','1');
+  s.settings.set('calendar_id','owned');
+  const removed = [];
+  s.calendars = [{id:'personal',delete:async () => removed.push('personal')},
+    {id:'owned',delete:async () => { throw new Error('device busy'); }}];
+  s.denied = true;
+  await assert.rejects(calendar.disableCalendarSync(),/calendarRetry/);
+  assert.equal(s.settings.get('calendar_id'),'owned');
+  s.denied = false;
+  await assert.rejects(calendar.disableCalendarSync(),/device busy/);
+  assert.equal(calendar.getCalendarSync(),true);
+  s.calendars[1].delete = async () => removed.push('owned');
+  await calendar.disableCalendarSync();
+  assert.deepEqual(removed,['owned']);
+  assert.equal(s.settings.has('calendar_id'),false);
+  assert.equal(calendar.getCalendarSync(),false);
+});
+
+test('Moving an old hour preference preserves local time and never imports device-specific data',async t => {
+  const s = world(t,await fresh(t));
+  s.settings.set('reminder_hour','17');
+  s.settings.set('calendar_id','owned');
+  realSettings.setRecentText('private');
+  const before = realSettings.settingsSnapshot();
+  assert.equal(before.reminder_time,'m:1020');
+  for (const k of ['recent','calendar_id','backup_account']) assert.equal(Object.hasOwn(before,k),false);
+  s.settings.clear();
+  realSettings.applySnapshot({...before,calendar_id:'other',recent:'other'});
+  assert.equal(realSettings.getReminderTime(),17*60);
+  assert.equal(realSettings.getRecentText(),null);
+  assert.equal(s.settings.has('calendar_id'),false);
+  s.settings.set('reminder_hour','2');
+  realSettings.applySnapshot({reminder_time:null});
+  assert.equal(realSettings.getReminderTime(),540);
+  realSettings.setReminderTime(3);
+  assert.equal(realSettings.getReminderTime(),3);
+});
+
+test('Hungarian and English translations have matching keys and interpolation fields', () => {
+  function structure(lang) {
+    const texts = JSON.parse(readFileSync('src/i18n/'+lang+'.json','utf8'));
+    const schema = {};
+    function add(p,x) {
+      if (typeof x === 'string') schema[p] = [...new Set(x.match(/{{[^}]+}}/g))].sort();
+      else for (const [k,v] of Object.entries(x)) add(p+'.'+k,v);
+    }
+    add('',texts);
+    return schema;
+  }
+  const hu = structure('hu'), en = structure('en');
+  for (const key of new Set([...Object.keys(hu),...Object.keys(en)])) assert.deepEqual(hu[key],en[key],key);
+});
+
+// Generate only in the emulator job. The Android app must read a transfer produced
+// outside its own process and show the actual sample receipt without a Google login.
+if (process.env.WARRANTLY_DEVICE_FIXTURE === '1') test('Device fixture', async t => {
+  const db = await fresh(t), s = world(t,db);
+  const id = await repo.addManualWithDocument(db,{...row,product_name:'Offline kettle'},'proof.pdf');
+  s.disk.set('proof.pdf',readFileSync('fixture-invoice.pdf'));
+  await dbTools.addCustomReminder(db,id,'2032-01-02','Follow up');
+  const {text} = await backup.portableBackup(db,'Receipt1234');
+  assert.ok(!text.includes('Offline kettle'));
+  writeFileSync('fixture-transfer.json',text);
 });

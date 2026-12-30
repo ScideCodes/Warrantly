@@ -12,6 +12,8 @@ export interface Db {
   getAllAsync<T>(sql: string, params: Param[]): Promise<T[]>;
   getFirstAsync<T>(sql: string, params: Param[]): Promise<T | null>;
   withTransactionAsync(task: () => Promise<void>): Promise<void>;
+  // Android uses a distinct connection for snapshots. Tests and web previews can fall back to one.
+  isolatedTransaction?(task: (tx: Db) => Promise<void>): Promise<void>;
 }
 
 // Tables whose content a backup carries; a change in any of them makes the backup out of date.
@@ -573,7 +575,7 @@ export async function sharedWarranties(db: Db, ids: number[]): Promise<SharedWar
 // Adds shared warranties to the Manual tab. One already here (same product, store and purchase day) is
 // skipped. `saveDocument` stores a document's bytes and returns its new file name (null: not in the file).
 // Returns how many were added.
-export async function importShared(db: Db, items: SharedWarranty[], saveDocument: (doc: SharedWarranty['documents'][number]) => Promise<string | null>, now = new Date().toISOString()): Promise<number> {
+export async function importShared(db: Db, items: SharedWarranty[], saveDocument: (doc: SharedWarranty['documents'][number]) => Promise<string | null>, now = new Date().toISOString(), keepBoth: ReadonlySet<SharedWarranty> = new Set()): Promise<number> {
   let added = 0;
   const proofs = new Map<string, string>();
   // One transaction: a file that fails half-way adds nothing (the caller deletes the documents it wrote).
@@ -597,7 +599,7 @@ export async function importShared(db: Db, items: SharedWarranty[], saveDocument
           `SELECT id FROM warranties WHERE product_name IS ? AND store_name = ? AND purchase_date = ? AND coverage IS ?
             AND serial_number IS ? AND serial_numbers IS ? AND order_number IS ? AND status != 'ignored' AND deleted_at IS NULL`,
           [w.product_name, w.store_name, w.purchase_date, w.coverage, w.serial_number, w.serial_numbers, w.order_number]);
-      if (dup) continue;
+      if (dup && (w.public_id || !keepBoth.has(item))) continue;
       const incomplete = item.needsInput || typeof w.product_name !== 'string' || !w.product_name.trim();
       const res = await db.runAsync(
         `INSERT INTO warranties (origin, ${SHARED_COLUMNS.join(', ')}, start_is_suggested, length_is_suggested, status, created_at, updated_at)

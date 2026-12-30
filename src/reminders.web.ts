@@ -7,3 +7,6 @@ export const sendTestReminder = async (_w: Warranty, _daysLeft: number): Promise
 
 export const useReminderStatus = (): number | 'denied' | null => null;
 export const cancelReminders = async () => {};
+
+export const notificationPermission = async () => 'request';
+export const remindersOnDay = async () => [];

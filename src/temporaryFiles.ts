@@ -27,7 +27,7 @@ export function cleanTemporaryFiles(wipe = false, now = Date.now()) {
       if (entry instanceof File && /^warrantly[-.].*\.(json|pdf|zip|csv)$/i.test(entry.name)) expire(entry);
     }
   }
-  for (const name of [exportsDir, 'pdf-pages', 'pdf-thumbs', 'pdf-text']) {
+  for (const name of [exportsDir, 'pdf-pages', 'pdf-thumbs', 'pdf-text', 'DocumentPicker', 'Print']) {
     const dir = new Directory(Paths.cache, name);
     if (!dir.exists) continue;
     if (wipe) dir.delete();

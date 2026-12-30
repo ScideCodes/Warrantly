@@ -1,4 +1,6 @@
 import i18n from '@/i18n';
+import { showAlert } from '@/components/Dialog';
+import { describePurchase, planLegacyImport } from './legacyShare';
 import { zipFiles } from './zip';
 import { transferItem, DEFAULT_FIELDS } from './transfer';
 import { Directory, File, Paths } from 'expo-file-system';
@@ -77,16 +79,25 @@ export async function importSharedFile(db: Db): Promise<number | null> {
   if ((picked.assets[0].size ?? file.size ?? 0) > IMPORT_MAX_BYTES) throw new Error('This file is too large to be a Warrantly file');
   const data = JSON.parse(await file.text());
   if (data?.format !== SHARE_FORMAT || !Array.isArray(data.items)) throw new Error('Not a Warrantly file');
+  const plan = await planLegacyImport(db, data.items, (saved, incoming) => new Promise(resolve => {
+    const message = [i18n.t('upgrade.saved'), describePurchase(saved), '', i18n.t('upgrade.incoming'), describePurchase(incoming)].join('\n');
+    showAlert(i18n.t('upgrade.ambiguous'), message, [
+      { text: i18n.t('detail.cancel'), style: 'cancel', onPress: () => resolve('cancel') },
+      { text: i18n.t('upgrade.skip'), onPress: () => resolve('skip') },
+      { text: i18n.t('upgrade.both'), onPress: () => resolve('both') },
+    ]);
+  }));
+  if (!plan) return null;
   const written: string[] = [];
   try {
-    return await importShared(db, data.items, async (doc) => {
+    return await importShared(db, plan.accepted, async (doc) => {
       const pdf = sharedPdf(doc?.data);
-      if (!pdf) return null;
+      if (!pdf) throw new Error(i18n.t('assistant.missingDocument'));
       const name = `shared-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.pdf`;
       written.push(name);
       await writeDocument(name, pdf);
       return name;
-    });
+    }, undefined, plan.keep);
   } catch (e) {
     deleteDocuments(written); // the rows were rolled back, so these files belong to nothing
     throw e;
@@ -95,10 +106,11 @@ export async function importSharedFile(db: Db): Promise<number | null> {
 
 // Everything on this phone goes: warranties, documents, settings, PIN, backup key, reminders, Google
 // sign-in. With `drive`, the backups in Google Drive are deleted first.
-export function deleteAllData(db: Db, drive: boolean) {
+export function deleteAllData(db: Db, drive: boolean, selected?: string) {
   return withBackupQueue(async () => {
+    if (drive && !selected) throw new Error(i18n.t('backupErrors.driveNeeded'));
     await disableCalendarSync();
-    const account = drive ? await deleteDriveBackups() : null;
+    const account = drive ? await deleteDriveBackups(selected) : null;
     await cancelReminders();
     cleanTemporaryFiles(true);
     await wipeDb(db);

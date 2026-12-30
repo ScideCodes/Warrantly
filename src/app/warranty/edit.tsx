@@ -32,8 +32,7 @@ import { SourceLoader, sourceKey, type SourceState } from '@/formSource';
 import { discardInbox, getInboxItem } from '@/db/features.ts';
 import { saveKnownText } from '@/docIndex';
 import { whenUnlocked } from '@/lock/gate';
-import { mergeScan } from '@/smartFill.ts';
-import { askAboutReceipt } from '@/ocr';
+import { parseScanText, pricedLines } from '@/parser/scan';
 import { getLocales } from 'expo-localization';
 import { getDefaultCurrency, getUsername } from '@/settings';
 import { rescheduleReminders } from '@/reminders';
@@ -116,6 +115,7 @@ export default function EditWarranty() {
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const { pickDate: openDate, datePicker } = useDatePicker();
   const [customMonths, setCustomMonths] = useState(false);
+  const touched = useRef(new Set<keyof Form>());
   const [typing, setTyping] = useState(false);
   const [mail, setMail] = useState<{ state: 'hidden' | 'loading' | 'shown'; text?: string }>({ state: 'hidden' });
   const resolving = existing?.status === 'needs_input'; // section 9 resolve view
@@ -206,6 +206,7 @@ export default function EditWarranty() {
   }, [inbox, scanNow]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const set = (key: keyof Form) => (value: string) => {
+    touched.current.add(key);
     setForm((f) => ({ ...f, [key]: value }));
     setErrors((e) => e.filter((k) => k !== key)); // a fixed field stops being red
   };
@@ -343,18 +344,21 @@ export default function EditWarranty() {
         return;
       }
       void saveKnownText(result.localPath, result.text).catch(() => {}); // search reads it without OCR again
-      const found = mergeScan(result.text, todayYmd(), await askAboutReceipt(result.text, todayYmd()));
+      // A partially completed manual form never has to wait on a model. Only fill untouched fields.
+      const found = parseScanText(result.text, todayYmd());
+      const prices = pricedLines(result.text.split('\n'));
+      const canFillPrice = prices.length <= 1 && !prices[0]?.ambiguous && !touched.current.has('price');
       if (!mounted.current) return;
       setForm((f) => ({
         ...f,
         product_name: f.product_name || found.productName || '',
         store_name: f.store_name || found.storeName || '',
-        purchase_date: found.purchaseDate ?? f.purchase_date,
-        warranty_start_date: found.warrantyStartDate ?? f.warranty_start_date ?? found.purchaseDate ?? f.purchase_date,
-        warranty_months: found.warrantyMonths ? String(found.warrantyMonths) : f.warranty_months,
+        purchase_date: touched.current.has('purchase_date') ? f.purchase_date : found.purchaseDate ?? f.purchase_date,
+        warranty_start_date: touched.current.has('warranty_start_date') ? f.warranty_start_date : found.warrantyStartDate ?? f.warranty_start_date,
+        warranty_months: !touched.current.has('warranty_months') && found.warrantyMonths ? String(found.warrantyMonths) : f.warranty_months,
         order_number: f.order_number || found.orderNumber || '',
-        price: f.price || (found.price != null ? String(found.price) : ''),
-        currency: f.price ? f.currency : (found.currency || f.currency),
+        price: f.price || (canFillPrice && found.price != null ? String(found.price) : ''),
+        currency: f.price || !canFillPrice ? f.currency : (found.currency || f.currency),
       }));
       if (found.serialNumbers.length > 0) {
         setSerials((prev) => {

@@ -38,6 +38,7 @@ export default function ImportReview() {
   const styles = useStyles();
   const [item, setItem] = useState<InboxItem | null>(null);
   const [draft, setDraft] = useState<ReviewDraft | null>(null);
+  const [baseline, setBaseline] = useState<ReviewDraft | null>(null);
   const [suggestion, setSuggestion] = useState<ReviewDraft | null>(null);
   const [remember, setRemember] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -76,6 +77,7 @@ export default function ImportReview() {
       const rules = reviewDraft(found.text, todayYmd(), choices);
       setItem(found);
       setDraft(rules);
+      setBaseline(rules);
       setSuggestion(null);
       // A late model answer can only be applied by tapping a specific suggestion.
       void askAboutReceipt(found.text, todayYmd()).then(smart => {
@@ -141,8 +143,9 @@ export default function ImportReview() {
           key: label, label: t(`docLabel.${label}`), selected: label === draft.label,
           onPress: () => setDraft(d => d && ({ ...d, label })),
         }))} />
-        {suggestion && (['store', 'date', 'order'] as const).map(k => suggestion[k] && suggestion[k] !== draft[k] ?
-          <Button key={k} kind="secondary" disabled={busy} title={t('upgrade.suggest', { value: suggestion[k] })} onPress={() => setDraft(d => d && ({ ...d, [k]: suggestion[k] }))} /> : null)}
+        {suggestion && (['store', 'date', 'order'] as const).map(k => suggestion[k] && suggestion[k] !== draft[k] && baseline?.[k] === draft[k] ?
+          <View key={k}>{sourceButton(suggestion[k], suggestion[k])}
+          <Button kind="secondary" disabled={busy} title={t('upgrade.suggest', { value: suggestion[k] })} onPress={() => setDraft(d => d && ({ ...d, [k]: suggestion[k] }))} /></View> : null)}
         {item?.replacement_key && <Text style={styles.hint}>{t('upgrade.choosePart')}</Text>}
         {draft.products.length > 1 && <Text style={styles.hint}>{t('upgrade.bundleInfo')}</Text>}
         <SectionHeader title={t('importReview.products')} />
@@ -157,9 +160,11 @@ export default function ImportReview() {
             {suggestion && draft.products.length === 1 && suggestion.products.length === 1 && (['name','price','months','serials'] as const).map(key => {
               const next = suggestion.products[0];
               const value = key === 'serials' ? next.serials?.[0]?.value : key === 'price' && next.price ? `${next.price} ${next.currency}` : next[key];
-              if (!value || JSON.stringify(next[key]) === JSON.stringify(product[key])) return null;
-              return <Button key={key} kind="secondary" title={t('upgrade.suggest', { value: String(value) })} disabled={busy}
-                onPress={() => update(index, key === 'price' ? { price: next.price, currency: next.currency } : { [key]: next[key] })} />;
+              if (!value || product.checkPrice && key === 'price' || JSON.stringify(next[key]) === JSON.stringify(product[key]) ||
+                JSON.stringify(baseline?.products[0]?.[key]) !== JSON.stringify(product[key]) || (key === 'price' && product.currency !== baseline?.products[0]?.currency)) return null;
+              return <View key={key}>{sourceButton(String(value), String(value))}
+                <Button kind="secondary" title={t('upgrade.suggest', { value: String(value) })} disabled={busy}
+                onPress={() => update(index, key === 'price' ? { price: next.price, currency: next.currency } : { [key]: next[key] })} /></View>;
             })}
             {product.remembered && <Text style={styles.hint}>{t('importReview.remembered')}</Text>}
             <View style={styles.heading}><Text style={styles.label}>{t('form.product')}</Text>{sourceButton(product.original, t('form.product'))}</View>
@@ -170,6 +175,7 @@ export default function ImportReview() {
             <Button kind="secondary" disabled={busy} title={product.start ? formatDate(product.start, i18n.language) : t('upgrade.sameDate')}
               onPress={() => pickDate({ title: t('form.startDate'), value: product.start || draft.date || todayYmd(), onPick: start => update(index, { start }) })} />
             {product.start ? <Button kind="secondary" disabled={busy} title={t('upgrade.sameDate')} onPress={() => update(index, { start: '' })} /> : null}
+            {product.checkPrice && !product.price && <Text style={styles.hint}>{t('upgrade.checkPrice')}</Text>}
             <PriceField amount={product.price ?? ''} currency={product.currency ?? localCurrency()} disabled={busy}
               onAmount={price => update(index, { price, currency: product.currency ?? localCurrency() })} onCurrency={currency => update(index, { currency })} />
             <View style={styles.field}>

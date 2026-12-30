@@ -1141,7 +1141,8 @@
     "field_order": "Order number",
     "field_serial": "Serial number",
     "field_price": "Price",
-    "field_category": "Category"
+    "field_category": "Category",
+    "field_start": "Warranty starts"
   },
   "upgrade": {
     "legacy": "Old numeric label. Find the product by name and print a new label to avoid opening a different item.",
@@ -1171,7 +1172,7 @@
     "tooLarge": "The transfer file is too large. Use Drive instead.",
     "inspect": "Verify tickets and documents",
     "partialWarning": "Some files are missing. Try another backup or retry. A partial restore turns off automatic backup.",
-    "inventory": "{{tickets}} tickets · {{docs}} of {{total}} files verified · {{reminders}} personal reminders",
+    "inventory": "Tickets {{tickets}} · Files verified {{docs}} / {{total}} · Personal reminders {{reminders}}",
     "partial": "Restore available data only",
     "sample": "Open a saved PDF",
     "checkMove": "Open a receipt offline before erasing your old phone. Review backup and reminder settings.",
@@ -1200,6 +1201,22 @@
     "calendarRetry": "Allow calendar access to remove the Warrantly calendar, then retry.",
     "cleared": "Data removed",
     "clearedDrive": "This phone and the Warrantly backups in Drive for {{account}} were cleared. Copies already shared remain with recipients.",
-    "clearedLocal": "This phone was cleared. Any Drive backups and copies already shared remain."
+    "clearedLocal": "This phone was cleared. Any Drive backups and copies already shared remain.",
+    "cleanup": "Check for unused Drive files",
+    "cleanupDone": "Unused files removed · {{count}}",
+    "unsafeCleanup": "Could not verify every backup. Try again when all restore points are readable.",
+    "cleanupAsk": "Remove {{count}} encrypted files from {{account}}? These are over a week old and no retained backup references them.",
+    "confirmDrive": "Permanently remove this phone’s data and Warrantly backups in {{account}}? Files saved or sent elsewhere remain.",
+    "refresh": "The ticket changed. Reopen it before applying this change.",
+    "compare": "Check against the receipt",
+    "checkPrice": "Several prices are printed. Check the original and enter the amount paid for this item.",
+    "ambiguous": "Compare this older transfer",
+    "skip": "Skip this item",
+    "both": "Keep both",
+    "incoming": "Incoming",
+    "saved": "On this phone",
+    "allowed": "Notifications allowed",
+    "request": "Permission needed",
+    "newerBackup": "Update Warrantly before opening this backup."
   }
 }

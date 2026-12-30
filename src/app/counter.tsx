@@ -69,6 +69,8 @@ export default function Counter() {
         ? <Button title={receipt.label === 'receipt' ? t('counter.showReceipt') : t(`docLabel.${receipt.label}`) + ' · ' + receipt.filename} icon="document-text-outline" onPress={() => { if (!openViewer({ ...receipt, warranty_id: w.id }, product)) showAlert(t('detail.documentMissing')); }} />
         : <Button title={t('upgrade.addReceipt')} onPress={() => router.replace({ pathname: '/warranty/[id]', params: { id: String(w.id), attach: '1' } })} />}
     >
+      {receipt && !choices.some(d => d.label === 'receipt') && <Button kind="secondary" title={t('upgrade.addReceipt')}
+        onPress={() => router.replace({ pathname: '/warranty/[id]', params: { id: String(w.id), attach: '1' } })} />}
       {choices.length > 1 && choices.map(d => <Button key={d.id} kind={receipt?.id === d.id ? undefined : 'secondary'} title={t(`docLabel.${d.label}`) + ' · ' + d.filename} onPress={() => setReceipt(d)} />)}
       {serials.length > 1 && serials.map((s,i) => <Button key={i} kind={i === serial ? undefined : 'secondary'} title={(s.label || t('serials.number', { n: i + 1 })) + ' · ' + s.value} onPress={() => setSerial(i)} />)}
       <View style={styles.ticket}>

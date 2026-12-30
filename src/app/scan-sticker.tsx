@@ -25,7 +25,7 @@ export default function ScanSticker() {
     const id = stickerId(r.data);
     if (id === null) { setNote(t('sticker.notOurs')); return; }
     busy.current = true;
-    if (typeof id === 'number') { setNote(t('upgrade.legacy')); busy.current = false; return; }
+    if (typeof id === 'number') { router.replace('/legacy-sticker'); return; }
     if (await resolveSticker(await getDb(), id)) router.replace(`/warranty/${id}` as Href);
     else { setNote(t('sticker.notHere')); busy.current = false; }
   };

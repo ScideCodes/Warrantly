@@ -24,37 +24,41 @@ export interface BackupData {
   settings: Record<string, string | null>;
 }
 
+function snapshot(db: Db, work: (tx: Db) => Promise<void>) {
+  return db.isolatedTransaction ? db.isolatedTransaction(work) : db.withTransactionAsync(() => work(db));
+}
+
 export async function dumpDb(db: Db, settings: Record<string, string | null>, now = new Date()): Promise<BackupData> {
   const schema = (await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version', []))?.user_version ?? 0;
   const tables = {} as BackupData['tables'];
-  await db.withTransactionAsync(async () => {
-    for (const t of TABLES) tables[t] = await db.getAllAsync<Record<string, unknown>>(`SELECT * FROM ${t}`, []);
+  await snapshot(db, async tx => {
+    for (const t of TABLES) tables[t] = await tx.getAllAsync<Record<string, unknown>>(`SELECT * FROM ${t}`, []);
   });
   return { app: 'warrantly', schema, createdAt: now.toISOString(), tables, settings };
 }
 
 // Replaces everything on this phone with the backup. Only columns this app version knows are copied,
 // so a backup from an older version restores into a newer schema.
-export async function restoreDb(db: Db, data: BackupData, beforeCommit?: () => Promise<void>): Promise<void> {
+export async function restoreDb(db: Db, data: BackupData, beforeCommit?: (tx: Db) => Promise<void>): Promise<void> {
   if (data?.app !== 'warrantly' || typeof data.tables !== 'object' || data.tables === null) throw new Error('Not a Warrantly backup');
   for (const t of TABLES) if (data.tables[t] !== undefined && !Array.isArray(data.tables[t])) throw new Error('Damaged backup');
   const current = (await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version', []))?.user_version ?? 0;
   if (data.schema > current) throw new Error('This backup is from a newer app version. Update Warrantly first.');
-  await db.withTransactionAsync(async () => {
-    for (const t of [...TABLES].reverse()) if (data.tables[t] !== undefined || !KEPT_IF_ABSENT.has(t)) await db.runAsync(`DELETE FROM ${t}`, []);
+  await snapshot(db, async tx => {
+    for (const t of [...TABLES].reverse()) if (data.tables[t] !== undefined || !KEPT_IF_ABSENT.has(t)) await tx.runAsync(`DELETE FROM ${t}`, []);
     for (const t of TABLES) {
-      const known = await tableColumns(db, t);
+      const known = await tableColumns(tx, t);
       for (const row of data.tables[t] ?? []) {
         if (typeof row !== 'object' || row === null) throw new Error('Damaged backup');
         const cols = Object.keys(row).filter((c) => known.has(c));
         if (!cols.length) continue;
-        await db.runAsync(
+        await tx.runAsync(
           `INSERT INTO ${t} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`,
           cols.map((c) => row[c] as string | number | null),
         );
       }
     }
-    await beforeCommit?.();
+    await beforeCommit?.(tx);
   });
 }
 

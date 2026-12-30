@@ -15,13 +15,13 @@ import { listAccounts, listWarranties, type Account } from '@/db/repo.ts';
 import { biometricAvailable, clearLock, isBiometricEnabled, isLockEnabled, setBiometricEnabled, unlockWithBiometrics } from '@/lock/store';
 import { syncScreenCapture } from '@/lock/gate';
 import { useTimePicker } from '@/components/TimePicker';
-import { rescheduleReminders, useReminderStatus } from '@/reminders';
+import { notificationPermission, rescheduleReminders, useReminderStatus } from '@/reminders';
 import { disableCalendarSync, enableCalendarSync, getCalendarSync } from '@/calendarSync';
 import { restartIntoUpdate, versionLine } from '@/appUpdate';
 import { openStorePage } from '@/rate';
 import { deleteAllData, importSharedFile, sharePdf, shareText } from '@/dataTools';
 import { toCsv, toHtml } from '@/export';
-import { chooseBackupAccount } from '@/google';
+import { chooseBackupAccount, ensureDriveAccess } from '@/google';
 import { appLanguage, resources } from '@/i18n';
 import { currencyName } from '@/money';
 import { CURRENCIES, getDefaultCurrency, setDefaultCurrency, getDensity, setDensity, setUsername, getWidgetPicks, getWidgetTrack, setWidgetTrack, type Density, type WidgetTrack } from '@/settings';
@@ -62,6 +62,10 @@ export default function Settings() {
   const { pickTime, timePicker } = useTimePicker();
   const [time, setTime] = useState(getReminderTime);
   const next = useReminderStatus();
+  const [permission, setPermission] = useState<Awaited<ReturnType<typeof notificationPermission>>>();
+  useEffect(() => {
+    void notificationPermission().then(setPermission).catch(() => {});
+  }, [next]);
   const nextAlert = next === 'denied' ? t('upgrade.denied') : next ? t('upgrade.nextAlert', { time: new Date(next).toLocaleString() }) : t('upgrade.noAlerts');
   const [groups, setGroups] = useState(getReminderGroups);
   const [calendarOn, setCalendarOn] = useState(getCalendarSync);
@@ -102,6 +106,7 @@ export default function Settings() {
       setReminders(getRemindersEnabled());
       setGroups(getReminderGroups());
       setTime(getReminderTime());
+      void notificationPermission().then(setPermission).catch(() => {});
       setReturnReminders(getReturnRemindersEnabled());
       setDefaultCurrencyState(getDefaultCurrency());
       setDensityState(getDensity());
@@ -129,7 +134,10 @@ export default function Settings() {
   // A fingerprint added or removed in Android settings while this screen stays open.
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') void biometricAvailable().then(setCanBiometric);
+      if (state === 'active') {
+        void biometricAvailable().then(setCanBiometric);
+        void notificationPermission().then(setPermission).catch(() => {});
+      }
     });
     return () => sub.remove();
   }, []);
@@ -301,9 +309,20 @@ export default function Settings() {
   }
 
   function confirmDeleteAll() {
-    const run = async (drive: boolean) => {
+    const checkDrive = async () => {
       try {
-        const account = await deleteAllData(await getDb(), drive);
+        if (!await ensureDriveAccess(true)) throw new Error(t('backupErrors.driveNeeded'));
+        const account = getSetting('backup_account');
+        if (!account) throw new Error(t('backupErrors.driveNeeded'));
+        showAlert(t('data.deleteAll'), t('upgrade.confirmDrive', { account }), [
+          { text: t('detail.cancel'), style: 'cancel' },
+          { text: t('detail.delete'), style: 'destructive', onPress: () => void run(true, account) },
+        ]);
+      } catch (e) { showAlert(String(e)); }
+    };
+    const run = async (drive: boolean, selected?: string) => {
+      try {
+        const account = await deleteAllData(await getDb(), drive, selected);
         void syncScreenCapture();
         showAlert(t('upgrade.cleared'), account ? t('upgrade.clearedDrive', { account }) : t('upgrade.clearedLocal'), [
           { text: 'OK', onPress: () => void restartIntoUpdate().catch(() => router.replace('/onboarding')) },
@@ -315,7 +334,7 @@ export default function Settings() {
     showAlert(t('data.deleteTitle'), t('data.deleteBody') + (backupAccount ? '\n' + backupAccount : ''), [
       { text: t('restore.cancel'), style: 'cancel' },
       { text: t('data.deletePhone'), style: 'destructive', onPress: () => void run(false) },
-      { text: t('data.deleteAll'), style: 'destructive', onPress: () => void run(true) },
+      { text: t('data.deleteAll'), style: 'destructive', onPress: () => void checkDrive() },
     ]);
   }
 
@@ -327,6 +346,7 @@ export default function Settings() {
       if (!email) return;
       if (email !== backupAccount) {
         await (await getDb()).runAsync('DELETE FROM backed_up_docs', []);
+        setSetting('verified_account', '');
         setSetting('verified_count', '0');
         setSetting('last_backup_at', '');
         setLastBackup(null);
@@ -487,11 +507,11 @@ export default function Settings() {
         t('settings.remindersSection'),
         <>
           {row('notifications-outline', TILE.red, t('settings.reminders'), null, reminders, toggleReminders)}
-          {reminders && link('time-outline', TILE.blue, t('settings.reminderTime'), () => pickTime({ value: time, onPick: value => {
+          {link('time-outline', TILE.blue, t('settings.reminderTime'), () => pickTime({ value: time, onPick: value => {
             setReminderTime(value);
             setTime(value);
             void getDb().then(rescheduleReminders).catch(e => showAlert(String(e)));
-          } }), { testID: 'alert-time', hint: [String(Math.floor(time / 60)).padStart(2, '0') + ':' + String(time % 60).padStart(2, '0'), nextAlert].filter(Boolean).join(' · ') })}
+          } }), { testID: 'alert-time', hint: [String(Math.floor(time / 60)).padStart(2, '0') + ':' + String(time % 60).padStart(2, '0'), permission === 'denied' ? t('upgrade.denied') : nextAlert, permission === 'allowed' ? t('upgrade.allowed') : permission === 'request' ? t('upgrade.request') : ''].filter(Boolean).join(' · ') })}
           {/* eslint-disable-next-line react-hooks/refs -- the ref is read only when the row is tapped */}
           {reminders && link('calendar-outline', TILE.orange, t('settings.reminderSchedule'), () => reminderMenu.current?.open(), { testID: 'alert-schedule', hint: reminderSummary(groups, (k, o) => t(k, o ?? {})) || t('settings.noReminderDates') })}
           {reminders && row('return-down-back-outline', TILE.purple, t('settings.returnReminders'), t('settings.returnRemindersHint'), returnReminders, toggleReturnReminders)}
@@ -541,7 +561,7 @@ export default function Settings() {
         <>
           {link('documents-outline', TILE.blue, t('docs.title'), () => router.push('/documents'))}
           {link('people-outline', TILE.green, t('household.title'), () => router.push('/household'))}
-          {link('copy-outline', TILE.orange, t('dups.review'), () => router.push('/duplicates'))}
+          {link('copy-outline', TILE.orange, t('dups.title'), () => router.push('/duplicates'))}
         </>,
       )}
       {section(

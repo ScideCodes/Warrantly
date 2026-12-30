@@ -5,11 +5,15 @@ mkdir -p out
 APP=dev.warrantly.app
 result() { if [ "$1" = 0 ]; then echo "PASS $2"; else echo "FAIL $2"; FAILED=1; fi; }
 FAILED=0
+SUITE=${SUITE:-all}
+case "$SUITE" in all|documents|library|sharing|recovery|lock) ;; *) echo "Unknown suite $SUITE"; exit 1 ;; esac
+selected() { [[ "$SUITE" == all || "$SUITE" == "$1" ]]; }
 adb install -r -g app.apk || exit 1
 adb logcat -c
 adb logcat -v time ReactNativeJS:V ReactNative:V AndroidRuntime:E ExpoModulesCore:V expo-share-intent:V ExpoShareIntent:V '*:S' > out/applog.txt 2>&1 &
 adb logcat -v time > out/fulllog.txt 2>&1 &
 for f in fixture-invoice.pdf fixture-share.pdf fixture-shared.json fixture-stores.json; do adb push "$f" /sdcard/Download/; done
+if selected recovery; then adb push fixture-transfer.json /sdcard/Download/ || exit 1; fi
 adb push fixture-photo.jpg /sdcard/Pictures/
 adb shell content call --uri content://media --method scan_volume --arg external_primary >/dev/null
 sleep 5
@@ -18,6 +22,7 @@ export MAESTRO_CLI_NO_ANALYTICS=1
 flow() { (cd out && maestro test --format junit --output "$1.xml" --debug-output "debug-$1" --test-output-dir "tests-$1" "../.maestro/$1.yaml" > "$1.log" 2>&1); result $? "$1"; tail -5 "out/$1.log"; adb exec-out screencap -p > "out/end-$1.png"; }
 
 adb shell mkdir -p /sdcard/Download/WarrantlyExports
+if selected documents; then
 flow ui-polish
 adb pull /sdcard/Download/WarrantlyExports out/exported
 python3 - <<'PY'
@@ -37,15 +42,22 @@ flow sheet-scroll
 adb shell settings put system font_scale 1.0
 adb shell wm size reset
 adb shell wm density reset
-flow form-source
+fi
 
-flow main
+if selected library; then
+  flow main
+fi
+
+if selected sharing; then
+flow form-source
 
 # Share into Warrantly (#3), the way a person does it: Files app, long-press the PDF, Share, Warrantly.
 flow fresh
 adb shell am start -n com.google.android.documentsui/com.android.documentsui.files.FilesActivity
 sleep 3
 flow share
+adb pull /sdcard/Download/WarrantlyExports/fixture-share.pdf out/share-roundtrip.pdf && cmp fixture-share.pdf out/share-roundtrip.pdf
+result $? "shared-pdf-matches-source"
 
 # App icon shortcuts (#21): published by the app, and the link they use opens the add form.
 adb shell dumpsys shortcut | grep -A3 "$APP" | grep -qE "add|scan"; result $? "shortcuts-published"
@@ -54,7 +66,13 @@ flow fresh
 adb shell am start -a android.intent.action.VIEW -d "warrantly://warranty/edit" "$APP"
 flow shortcut
 
-flow cleanup
+fi
+
+if selected recovery; then
+  flow phone-move
+  flow cleanup
+fi
+if selected lock; then
 flow lock
 
 # Fingerprint unlock on a cold start (user report: the prompt closed by itself). Needs a screen PIN and an
@@ -68,6 +86,7 @@ flow fp-enroll
 adb shell dumpsys fingerprint > out/fingerprint.txt 2>&1
 flow fingerprint
 kill $TOUCH
+fi
 grep "fingerprint prompt closed" out/applog.txt out/logcat.txt 2>/dev/null | head
 adb logcat -d -b crash > out/crash.txt
 adb logcat -d > out/logcat.txt

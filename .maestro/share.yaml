@@ -1,4 +1,4 @@
-# #3: a PDF shared from the Files app opens Warrantly's add form with the file attached.
+# Import a PDF from Files through the inbox, then export a copy for byte comparison.
 appId: dev.warrantly.app
 ---
 - extendedWaitUntil: { visible: ".*(Recent|Downloads|Files|fixture).*", timeout: 30000 }
@@ -41,5 +41,8 @@ appId: dev.warrantly.app
 - tapOn: "View: fixture-share.pdf"
 - extendedWaitUntil: { visible: { id: "pdf-canvas" }, timeout: 30000 }
 - takeScreenshot: 24-shared-saved
+- tapOn: "Save"
+- runFlow: save-folder.yaml
+- extendedWaitUntil: { visible: "Saved to the folder you chose.", timeout: 20000 }
 - back
 - back

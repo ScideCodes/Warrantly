@@ -4,7 +4,7 @@ import { mergeScan } from './smartFill.ts';
 import { validSerialEntries, type SerialEntry } from './serialNumbers.ts';
 import { formErrors } from './warranty.ts';
 
-export type ReviewProduct = { start?: string; original: string; name: string; months: string; selected: boolean; remembered?: boolean; coverage?: 'store' | 'extended' | null; serials?: SerialEntry[]; price?: string; currency?: string };
+export type ReviewProduct = { checkPrice?: boolean; start?: string; original: string; name: string; months: string; selected: boolean; remembered?: boolean; coverage?: 'store' | 'extended' | null; serials?: SerialEntry[]; price?: string; currency?: string };
 export type ReviewDraft = { label?: 'receipt' | 'warranty_card' | 'other'; replacementIndex?: number; store: string; date: string; order: string; products: ReviewProduct[] };
 export type ShopChoices = Record<string, { name: string; months?: string }>;
 export const shopKey = (name: string) => name.normalize('NFC').trim().toLocaleLowerCase().replace(/\s+/g, ' ');
@@ -29,7 +29,7 @@ export function reviewDraft(text: string, today: string, choices: ShopChoices = 
       const choice = Object.hasOwn(choices, shopKey(item.name)) ? choices[shopKey(item.name)] : undefined;
       const single = items.length <= 1 && !basket;
       const priced = prices[index]?.name === item.name ? prices[index] : prices.find(p => p.name === item.name);
-      const paid = single && scan.price !== null ? { price: String(scan.price), currency: scan.currency ?? undefined }
+      const paid = priced?.ambiguous ? { checkPrice: true } : single && scan.price !== null ? { price: String(scan.price), currency: scan.currency ?? undefined }
         : priced && !priced.ambiguous ? { price: String(priced.price), currency: priced.currency } : {};
       const serials = single && scan.serialNumbers.length === 1 ? [{ label: '', value: scan.serialNumbers[0] }] : undefined;
       return { start: scan.warrantyStartDate ?? '', serials, original: item.name, name: choice?.name ?? item.name, months: choice?.months ?? (item.months ?? (items.length <= 1 ? scan.warrantyMonths : null))?.toString() ?? '', selected: true, remembered: !!choice, ...paid };

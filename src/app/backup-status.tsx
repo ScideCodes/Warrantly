@@ -7,7 +7,8 @@ import AppIcon from '@/components/Icon';
 import { Page } from '@/components/Page';
 import { Button, Group } from '@/components/ui';
 import { getSetting } from '@/settings';
-import { runBackup, type BackupStep } from '@/backup';
+import { showAlert } from '@/components/Dialog';
+import { reviewDriveCleanup, type CleanupReview, runBackup, type BackupStep } from '@/backup';
 import { backupStepText } from '@/backupSteps';
 import type { BackupHealth } from '@/backupHealth';
 import { readBackupHealth } from '@/backupStatus';
@@ -31,6 +32,20 @@ export default function BackupStatus() {
   useFocusEffect(reload);
   const when = (iso: string) => new Date(iso).toLocaleString(i18n.language);
 
+  async function cleanup(approved?: CleanupReview) {
+    if (busy) return;
+    setBusy(true);
+    setStep(null);
+    try {
+      const result = await reviewDriveCleanup(approved);
+      if (approved || !result.ids.length) showAlert(t('upgrade.cleanupDone', { count: result.ids.length }));
+      else showAlert(t('upgrade.cleanup'), t('upgrade.cleanupAsk', { account: result.account, count: result.ids.length }), [
+        { text: t('detail.cancel'), style: 'cancel' },
+        { text: t('detail.delete'), style: 'destructive', onPress: () => void cleanup(result) },
+      ]);
+    } catch (e) { showAlert(t('upgrade.unsafeCleanup'), String(e)); }
+    finally { setBusy(false); }
+  }
   async function retry() {
     setBusy(true);
     setStep(null);
@@ -75,6 +90,7 @@ export default function BackupStatus() {
         {health.state === 'off'
           ? <Button title={t('health.turnOn')} onPress={() => router.push('/settings')} />
           : <Button title={health.state === 'failed' ? t('home.retry') : t('backup.now')} onPress={() => void retry()} busy={busy} />}
+        {good && <Button kind="secondary" disabled={busy} title={t('upgrade.cleanup')} onPress={() => void cleanup()} />}
       </Group>
     </Page>
   );

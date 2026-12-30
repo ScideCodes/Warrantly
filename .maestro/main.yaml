@@ -133,7 +133,7 @@ appId: dev.warrantly.app
       - back
 - waitForAnimationToEnd
 - runFlow:
-    when: { visible: "Edit" }
+    when: { visible: { id: "ticket-actions" } }
     commands:
       - back
 

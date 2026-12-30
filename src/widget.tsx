@@ -6,7 +6,7 @@ import {
 import { daysLabel } from '@/components/WarrantyRow';
 import { getDb } from '@/db/client';
 import { listReturnPrompts, listWarranties, type Db, type Warranty } from '@/db/repo.ts';
-import { missingDetails } from '@/db/productTools';
+import { missingFrom } from '@/db/productTools';
 import { photoForWidget } from '@/documents';
 import i18n from '@/i18n';
 import { isLockEnabled } from '@/lock/store';
@@ -59,7 +59,11 @@ interface Data { rows: (WidgetRow & { keyId?: string })[]; photos: Map<number, s
 
 async function load(db: Db, cfg: WidgetConfig, max: number): Promise<Data> {
   const today = todayYmd();
-  const [complete, needsInput, returns] = await Promise.all([listWarranties(db, 'complete'), missingDetails(db), listReturnPrompts(db)]);
+  const [complete, incomplete, returns, docs] = await Promise.all([
+    listWarranties(db, 'complete'), listWarranties(db, 'needs_input'), listReturnPrompts(db),
+    db.getAllAsync<{ warranty_id: number; label: string }>('SELECT warranty_id, label FROM attachments WHERE deleted_at IS NULL', []),
+  ]);
+  const needsInput = missingFrom(complete, incomplete, docs);
   // "Chosen" in Settings: only the picked warranties, still soonest first.
   const chosen = cfg.content === 'expiring' && getWidgetTrack() === 'chosen';
   const picks = new Set(getWidgetPicks());

@@ -83,7 +83,7 @@ export default function Duplicates() {
             {side(p.a, p.docs[0], p.b)}
             {side(p.b, p.docs[1], p.a)}
           </View>
-          <Button kind="secondary" title={t('dups.notSame')} onPress={() => void notSame(p.a, p.b)} />
+          <Button kind="secondary" title={t('upgrade.both')} onPress={() => void notSame(p.a, p.b)} />
         </Group>
       )}
     />
