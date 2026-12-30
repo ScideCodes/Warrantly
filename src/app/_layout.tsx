@@ -116,7 +116,7 @@ export default function RootLayout() {
         <SharedFiles />
         <StatusBar style={dark ? 'light' : 'dark'} />
         {/* Retain navigation state, but keep focus, taps and accessibility traversal on the lock screen. */}
-        <View style={{ flex: 1 }} collapsable={false}
+        <View style={{ flex: 1, display: locked || covered ? 'none' : 'flex' }} collapsable={false}
           pointerEvents={locked || covered ? 'none' : 'auto'}
           accessibilityElementsHidden={locked || covered}
           importantForAccessibility={locked || covered ? 'no-hide-descendants' : 'auto'}>

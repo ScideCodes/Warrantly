@@ -87,10 +87,9 @@ appId: dev.warrantly.app
 - extendedWaitUntil: { visible: "Rate Warrantly", timeout: 20000 }
 
 # #14 dark mode: the palette changes in place
-- scrollUntilVisible: { element: "Dark", direction: UP , optional: true, timeout: 8000 }
-- scrollUntilVisible: { element: "Dark" }
+- scrollUntilVisible: { element: { id: "choice-dark" }, direction: UP, timeout: 45000, centerElement: true }
 - waitForAnimationToEnd
-- tapOn: "Dark"
+- tapOn: { id: "choice-dark" }
 - tapOn: { id: "tab-list" }
 - extendedWaitUntil: { visible: "Search warranties", timeout: 90000 }
 - assertVisible: ".*Shared Kettle.*"
@@ -101,9 +100,9 @@ appId: dev.warrantly.app
 - back
 - tapOn: { id: "tab-settings" }
 - takeScreenshot: 22-dark-settings
-- scrollUntilVisible: { element: "Light", direction: UP , optional: true, timeout: 8000 }
-- scrollUntilVisible: { element: "Light" }
+- scrollUntilVisible: { element: { id: "choice-light" }, direction: UP, timeout: 12000, optional: true }
+- scrollUntilVisible: { element: { id: "choice-light" }, timeout: 35000, centerElement: true }
 - waitForAnimationToEnd
-- tapOn: "Light"
+- tapOn: { id: "choice-light" }
 - tapOn: { id: "tab-list" }
 - extendedWaitUntil: { visible: "Search warranties", timeout: 90000 }
