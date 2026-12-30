@@ -1,0 +1,16 @@
+appId: dev.warrantly.app
+---
+- runFlow: fresh.yaml
+- openLink: warrantly://pin
+- extendedWaitUntil: { visible: "Choose a PIN", timeout: 20000 }
+- tapOn: { id: "pin-key-1" }
+- tapOn: { id: "pin-key-2" }
+- tapOn: { id: "pin-key-3" }
+- tapOn: { id: "pin-key-4" }
+- tapOn: "Continue"
+- assertVisible: "Enter the PIN again"
+- tapOn: { id: "pin-key-1" }
+- tapOn: { id: "pin-key-2" }
+- tapOn: { id: "pin-key-3" }
+- tapOn: { id: "pin-key-4" }
+- extendedWaitUntil: { visible: { id: "tab-settings" }, timeout: 30000 }

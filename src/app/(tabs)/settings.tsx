@@ -14,7 +14,8 @@ import { getDb } from '@/db/client';
 import { listAccounts, listWarranties, type Account } from '@/db/repo.ts';
 import { biometricAvailable, clearLock, isBiometricEnabled, isLockEnabled, setBiometricEnabled, unlockWithBiometrics } from '@/lock/store';
 import { syncScreenCapture } from '@/lock/gate';
-import { rescheduleReminders } from '@/reminders';
+import { useTimePicker } from '@/components/TimePicker';
+import { rescheduleReminders, useReminderStatus } from '@/reminders';
 import { disableCalendarSync, enableCalendarSync, getCalendarSync } from '@/calendarSync';
 import { restartIntoUpdate, versionLine } from '@/appUpdate';
 import { openStorePage } from '@/rate';
@@ -25,7 +26,7 @@ import { appLanguage, resources } from '@/i18n';
 import { currencyName } from '@/money';
 import { CURRENCIES, getDefaultCurrency, setDefaultCurrency, getDensity, setDensity, setUsername, getWidgetPicks, getWidgetTrack, setWidgetTrack, type Density, type WidgetTrack } from '@/settings';
 import { forgetRecent } from '@/recentStore';
-import { getUsername, getLanguageSetting, getThemeSetting, setLanguageSetting, setThemeSetting, getReminderGroups, getRemindersEnabled, getReturnRemindersEnabled, getSetting, setReminderGroups, setRemindersEnabled, setReturnRemindersEnabled, setSetting, setWidgetNames, settingsSnapshot } from '@/settings';
+import { getReminderTime, setReminderTime, getUsername, getLanguageSetting, getThemeSetting, setLanguageSetting, setThemeSetting, getReminderGroups, getRemindersEnabled, getReturnRemindersEnabled, getSetting, setReminderGroups, setRemindersEnabled, setReturnRemindersEnabled, setSetting, setWidgetNames, settingsSnapshot } from '@/settings';
 import { updateWidget, widgetShowsNames } from '@/widget';
 import { Page } from '@/components/Page';
 import { showAlert } from '@/components/Dialog';
@@ -58,6 +59,10 @@ export default function Settings() {
   const currencyMenu = useRef<SheetControl>(null);
   const [theme, setTheme] = useState(getThemeSetting);
   const [density, setDensityState] = useState<Density>(getDensity);
+  const { pickTime, timePicker } = useTimePicker();
+  const [time, setTime] = useState(getReminderTime);
+  const next = useReminderStatus();
+  const nextAlert = next === 'denied' ? t('upgrade.denied') : next ? t('upgrade.nextAlert', { time: new Date(next).toLocaleString() }) : t('upgrade.noAlerts');
   const [groups, setGroups] = useState(getReminderGroups);
   const [calendarOn, setCalendarOn] = useState(getCalendarSync);
   const [widgetNames, setWidgetNamesState] = useState(widgetShowsNames);
@@ -96,6 +101,7 @@ export default function Settings() {
       setLanguage(getLanguageSetting());
       setReminders(getRemindersEnabled());
       setGroups(getReminderGroups());
+      setTime(getReminderTime());
       setReturnReminders(getReturnRemindersEnabled());
       setDefaultCurrencyState(getDefaultCurrency());
       setDensityState(getDensity());
@@ -297,14 +303,16 @@ export default function Settings() {
   function confirmDeleteAll() {
     const run = async (drive: boolean) => {
       try {
-        await deleteAllData(await getDb(), drive);
-        void syncScreenCapture(); // the lock went with the data
-        await restartIntoUpdate().catch(() => router.replace('/onboarding')); // starts fresh, like a new install
+        const account = await deleteAllData(await getDb(), drive);
+        void syncScreenCapture();
+        showAlert(t('upgrade.cleared'), account ? t('upgrade.clearedDrive', { account }) : t('upgrade.clearedLocal'), [
+          { text: 'OK', onPress: () => void restartIntoUpdate().catch(() => router.replace('/onboarding')) },
+        ]);
       } catch (e) {
         showAlert(e instanceof Error ? e.message : String(e));
       }
     };
-    showAlert(t('data.deleteTitle'), t('data.deleteBody'), [
+    showAlert(t('data.deleteTitle'), t('data.deleteBody') + (backupAccount ? '\n' + backupAccount : ''), [
       { text: t('restore.cancel'), style: 'cancel' },
       { text: t('data.deletePhone'), style: 'destructive', onPress: () => void run(false) },
       { text: t('data.deleteAll'), style: 'destructive', onPress: () => void run(true) },
@@ -317,6 +325,12 @@ export default function Settings() {
     try {
       const email = await chooseBackupAccount();
       if (!email) return;
+      if (email !== backupAccount) {
+        await (await getDb()).runAsync('DELETE FROM backed_up_docs', []);
+        setSetting('verified_count', '0');
+        setSetting('last_backup_at', '');
+        setLastBackup(null);
+      }
       setBackupAccount(email);
       if (backup) await backupNow();
     } catch (e) {
@@ -362,8 +376,8 @@ export default function Settings() {
       </>}
     </Row>
   );
-  const link = (icon: Icon, tint: string, label: string, onPress: () => void, opts: { hint?: string; danger?: boolean; value?: string } = {}) => (
-    <Row key={label} iconInset style={styles.row} onPress={onPress} chevron={!opts.danger}>
+  const link = (icon: Icon, tint: string, label: string, onPress: () => void, opts: { hint?: string; danger?: boolean; value?: string; testID?: string } = {}) => (
+    <Row testID={opts.testID} key={label} iconInset style={styles.row} onPress={onPress} chevron={!opts.danger}>
       <IconTile name={icon} color={tint} />
       <View style={styles.rowText}>
         <Text style={[styles.label, opts.danger && { color: colors.bad }]} {...ONE_LINE}>{label}</Text>
@@ -473,8 +487,13 @@ export default function Settings() {
         t('settings.remindersSection'),
         <>
           {row('notifications-outline', TILE.red, t('settings.reminders'), null, reminders, toggleReminders)}
+          {reminders && link('time-outline', TILE.blue, t('settings.reminderTime'), () => pickTime({ value: time, onPick: value => {
+            setReminderTime(value);
+            setTime(value);
+            void getDb().then(rescheduleReminders).catch(e => showAlert(String(e)));
+          } }), { testID: 'alert-time', hint: [String(Math.floor(time / 60)).padStart(2, '0') + ':' + String(time % 60).padStart(2, '0'), nextAlert].filter(Boolean).join(' · ') })}
           {/* eslint-disable-next-line react-hooks/refs -- the ref is read only when the row is tapped */}
-          {reminders && link('calendar-outline', TILE.orange, t('settings.reminderSchedule'), () => reminderMenu.current?.open(), { hint: reminderSummary(groups, (k, o) => t(k, o ?? {})) || t('settings.noReminderDates') })}
+          {reminders && link('calendar-outline', TILE.orange, t('settings.reminderSchedule'), () => reminderMenu.current?.open(), { testID: 'alert-schedule', hint: reminderSummary(groups, (k, o) => t(k, o ?? {})) || t('settings.noReminderDates') })}
           {reminders && row('return-down-back-outline', TILE.purple, t('settings.returnReminders'), t('settings.returnRemindersHint'), returnReminders, toggleReturnReminders)}
           {Platform.OS === 'android' && row('today-outline', TILE.blue, t('calendarSync.title'), t('calendarSync.hint'), calendarOn, (on) => void toggleCalendar(on).catch((e) => showAlert(String(e))))}
         </>,
@@ -517,6 +536,14 @@ export default function Settings() {
         </>,
       )}
 
+      {section(
+        t('upgrade.tools'),
+        <>
+          {link('documents-outline', TILE.blue, t('docs.title'), () => router.push('/documents'))}
+          {link('people-outline', TILE.green, t('household.title'), () => router.push('/household'))}
+          {link('copy-outline', TILE.orange, t('dups.review'), () => router.push('/duplicates'))}
+        </>,
+      )}
       {section(
         t('settings.security'),
         <>
@@ -566,6 +593,7 @@ export default function Settings() {
             </Pressable>
           </Row>
           {link('pulse-outline', TILE.green, t('health.title'), () => router.push('/backup-status'))}
+          {link('phone-portrait-outline', TILE.blue, t('upgrade.move'), () => router.push('/move-phone'))}
           {link('cloud-download-outline', TILE.cyan, t('backup.restore'), () => router.push('/restore'))}
         </>,
       )}
@@ -576,9 +604,9 @@ export default function Settings() {
           {link('document-text-outline', TILE.red, t('data.exportPdf'), () => exportList('pdf'))}
           {link('grid-outline', TILE.green, t('data.exportCsv'), () => exportList('csv'))}
           {link('share-social-outline', TILE.blue, t('household.title'), () => router.push('/household'), { hint: t('data.shareHint') })}
-          {link('download-outline', TILE.teal, t('data.import'), importShared)}
-          {link('archive-outline', TILE.orange, t('data.exportAll'), exportEverything, { hint: t('data.exportAllHint') })}
-          {link('trash-outline', TILE.red, t('data.delete'), confirmDeleteAll, { danger: true })}
+          {link('download-outline', TILE.teal, t('data.import'), importShared, { testID: 'import-shared' })}
+          {link('archive-outline', TILE.orange, t('data.exportAll'), exportEverything, { testID: 'export-records', hint: t('data.exportAllHint') })}
+          {link('trash-outline', TILE.red, t('data.delete'), confirmDeleteAll, { testID: 'wipe-device', danger: true })}
         </>,
       )}
 
@@ -593,6 +621,7 @@ export default function Settings() {
       <Text style={styles.version}>
         {t('settings.version', { version: versionLine(i18n.language) })}
       </Text>
+      {timePicker}
       <SheetHost control={reminderMenu}>{(open, close) => (
       <SheetFrame open={open} onClose={close} title={t('settings.reminderSchedule')}>
         <SheetBody><Group inSheet>{[...ALL_GROUPS, 'daily' as ReminderGroup].map((g, index) => (

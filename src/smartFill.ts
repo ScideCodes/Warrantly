@@ -1,7 +1,7 @@
 // Reading a receipt with the phone's own AI model (Gemini Nano): the question, and what of its answer is
 // believed. A model can invent things, so a value is kept only when the receipt's text backs it. Pure, tested in Node.
 import { currencyData } from './currencyData.ts';
-import { parseScanText, withTax, type ScanResult } from './parser/scan.ts';
+import { amounts, findDate, findScanWarrantyMonths, parseScanText, withTax, type ScanResult } from './parser/scan.ts';
 import { isValidYmd } from './warranty.ts';
 
 // shortcut: the model's window is about 4000 tokens, so only the start of a long document is read.
@@ -25,13 +25,6 @@ ${text.slice(0, MAX_CHARS)}`;
 // Letters and digits only, without accents or case, so spacing and OCR accents do not matter.
 const bare = (s: string) => s.normalize('NFD').replace(/[^\p{L}\p{N}]/gu, '').toLowerCase();
 
-// Whether the number stands in the text on its own, with or without thousands separators ("149 990", "89.99"),
-// not as digits inside a longer number or code.
-function printed(n: number, text: string): boolean {
-  const grouped = String(n).replace(/\B(?=(\d{3})+$)/g, '[ \\u00a0.,]?');
-  return new RegExp(`(?<![\\p{L}\\d])${grouped}(?!\\d)`, 'u').test(text);
-}
-
 // The fields of the answer that hold up. An unreadable answer gives none.
 export function readAnswer(answer: string, text: string, today: string): Partial<ScanResult> {
   let raw: Record<string, unknown>;
@@ -40,6 +33,7 @@ export function readAnswer(answer: string, text: string, today: string): Partial
   } catch {
     return {};
   }
+  if (!raw || typeof raw !== 'object') return {};
   const source = bare(text);
   const written = (v: unknown, max: number): string | undefined => {
     const s = typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '';
@@ -58,12 +52,12 @@ export function readAnswer(answer: string, text: string, today: string): Partial
     out.serialNumber = serial;
     out.serialNumbers = [serial];
   }
-  if (typeof raw.date === 'string' && isValidYmd(raw.date) && raw.date <= today && source.includes(raw.date.slice(0, 4))) out.purchaseDate = raw.date;
+  if (typeof raw.date === 'string' && isValidYmd(raw.date) && raw.date <= today && findDate(text, today) === raw.date) out.purchaseDate = raw.date;
   const months = Number(raw.warrantyMonths);
-  if (Number.isInteger(months) && months >= 1 && months <= 120 && /garan|jótáll|jotall|warrant|guarant/i.test(text)) out.warrantyMonths = months;
+  if (Number.isInteger(months) && months >= 1 && months <= 120 && findScanWarrantyMonths(text) === months) out.warrantyMonths = months;
   const price = typeof raw.price === 'number' ? raw.price : 0;
   const currency = typeof raw.currency === 'string' ? raw.currency.toUpperCase() : '';
-  if (price > 0 && Object.hasOwn(currencyData, currency) && printed(Math.trunc(price), text)) {
+  if (price > 0 && Object.hasOwn(currencyData, currency) && text.split('\n').some(line => amounts(line).some(a => a.currency === currency && a.price === price))) {
     out.price = withTax(price, currency, text);
     out.currency = currency;
   }

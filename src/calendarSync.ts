@@ -68,9 +68,16 @@ export async function enableCalendarSync(): Promise<boolean> {
 }
 
 export async function disableCalendarSync(): Promise<void> {
-  Storage.setItemSync(KEY_ON, '0');
-  Storage.removeItemSync(KEY_PLAN);
-  const calendar = await ownCalendar(false).catch(() => null);
-  if (calendar) await calendar.delete();
-  Storage.removeItemSync(KEY_ID);
+  const run = queue.then(async () => {
+    if (Storage.getItemSync(KEY_ID)) {
+      if ((await Calendar.getCalendarPermissions()).status !== 'granted') throw new Error(i18n.t('upgrade.calendarRetry'));
+      const calendar = await ownCalendar(false);
+      if (calendar) await calendar.delete();
+    }
+    Storage.setItemSync(KEY_ON, '0');
+    Storage.removeItemSync(KEY_PLAN);
+    Storage.removeItemSync(KEY_ID);
+  });
+  queue = run.catch(() => {});
+  await run;
 }

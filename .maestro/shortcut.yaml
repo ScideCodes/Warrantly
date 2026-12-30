@@ -1,6 +1,7 @@
-# #21: the icon shortcut's link opens the add form.
 appId: dev.warrantly.app
 ---
-- extendedWaitUntil: { visible: "Add warranty", timeout: 60000 }
+- extendedWaitUntil: { visible: "New ticket", timeout: 60000 }
+- scrollUntilVisible: { element: { id: "product_name" } }
+- assertVisible: { id: "save-ticket" }
 - takeScreenshot: 25-shortcut-add
 - back

@@ -7,7 +7,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 import PdfPages, { type PdfPage } from '../../modules/pdf-pages';
 import { documentUri, openDocument, saveDocument } from '@/documents';
-import { withPdfText } from '@/pdfText';
 import { NavBar } from '@/components/Page';
 import { PdfCanvas, type PdfCanvasHandle } from '@/components/PdfCanvas';
 import { MIN_ZOOM, MAX_ZOOM } from '@/pdfViewport';
@@ -45,15 +44,15 @@ export default function DocumentViewer() {
     Promise.resolve()
       .then(() => {
         if (active) { setPages(null); setPageCount(0); setError(null); setZoom(1); }
-        // A one-page probe for the count: render() draws every page before showing any.
-        return withPdfText(() => PdfPages.renderForText(documentUri(path), 64, 0, 1)); // rejects names outside stored documents
-      })
-      .then(async ({ pageCount: count }) => {
-        if (!active) return;
-        setPageCount(count);
-        if (count > VIEW_MAX_PAGES) return;
-        const value = await PdfPages.render(documentUri(path), px);
-        if (active) setPages(value);
+        const uri = documentUri(path);
+        return PdfPages.layoutPages(uri, VIEW_MAX_PAGES).then(async layout => {
+          if (!active) return;
+          setPageCount(layout.pageCount);
+          if (!layout.pages.length) return;
+          // First paint waits only for page one. The list requests the surrounding pages as needed.
+          const first = await PdfPages.renderViewPage(uri, px, 0);
+          if (active) setPages(layout.pages.map((page, i) => ({ ...page, uri: i ? '' : first })));
+        });
       })
       .catch((e) => { if (active) setError(e instanceof Error ? e.message : String(e)); });
     return () => { active = false; };
@@ -110,7 +109,7 @@ export default function DocumentViewer() {
       ) : !pages ? (
         <ActivityIndicator style={styles.loading} color={colors.tint} size="large" />
       ) : (
-        <PdfCanvas key={`${path}:${width}`} ref={canvas} pages={pages} width={width} onZoom={setZoom} />
+        <PdfCanvas key={`${path}:${width}`} ref={canvas} source={documentUri(path)} pixels={Math.min(Math.round(PixelRatio.getPixelSizeForLayoutSize(width) * 2), 2400)} pages={pages} width={width} onZoom={setZoom} />
       )}
       <View style={[styles.actions, { paddingBottom: insets.bottom + 12, paddingHorizontal: gutter(windowWidth) }]}>
         {status.kind !== 'idle' && (

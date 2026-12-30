@@ -14,6 +14,9 @@ export const TABLES = ['accounts', 'warranties', 'sources', 'store_rules', 'atta
 const KEPT_IF_ABSENT = new Set<string>(['disconnect_backups']);
 
 export interface BackupData {
+  // Stored only inside the encrypted envelope. Older backups used docBackupName(path).
+  inventory?: Record<string, { name: string; hash: string }>;
+  portable?: Record<string, string>;
   app: 'warrantly';
   schema: number; // PRAGMA user_version of the database the rows came from
   createdAt: string;
@@ -24,13 +27,15 @@ export interface BackupData {
 export async function dumpDb(db: Db, settings: Record<string, string | null>, now = new Date()): Promise<BackupData> {
   const schema = (await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version', []))?.user_version ?? 0;
   const tables = {} as BackupData['tables'];
-  for (const t of TABLES) tables[t] = await db.getAllAsync<Record<string, unknown>>(`SELECT * FROM ${t}`, []);
+  await db.withTransactionAsync(async () => {
+    for (const t of TABLES) tables[t] = await db.getAllAsync<Record<string, unknown>>(`SELECT * FROM ${t}`, []);
+  });
   return { app: 'warrantly', schema, createdAt: now.toISOString(), tables, settings };
 }
 
 // Replaces everything on this phone with the backup. Only columns this app version knows are copied,
 // so a backup from an older version restores into a newer schema.
-export async function restoreDb(db: Db, data: BackupData): Promise<void> {
+export async function restoreDb(db: Db, data: BackupData, beforeCommit?: () => Promise<void>): Promise<void> {
   if (data?.app !== 'warrantly' || typeof data.tables !== 'object' || data.tables === null) throw new Error('Not a Warrantly backup');
   for (const t of TABLES) if (data.tables[t] !== undefined && !Array.isArray(data.tables[t])) throw new Error('Damaged backup');
   const current = (await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version', []))?.user_version ?? 0;
@@ -49,6 +54,7 @@ export async function restoreDb(db: Db, data: BackupData): Promise<void> {
         );
       }
     }
+    await beforeCommit?.();
   });
 }
 

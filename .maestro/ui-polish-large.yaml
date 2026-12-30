@@ -2,29 +2,30 @@ appId: dev.warrantly.app
 ---
 # Reuse ui-polish's library. Font-scale changes can recreate the Android activity.
 # run.sh sets 360dp width and system font_scale=1.6 before launching this flow.
-- launchApp
+- runFlow: seed-proof.yaml
 - extendedWaitUntil: { visible: "Search warranties", timeout: 20000 }
-- tapOn: "Settings"
+- tapOn: { id: "tab-settings" }
 - scrollUntilVisible: { element: "Magyar", timeout: 20000, centerElement: true } # not behind the floating dock
 - tapOn: "Magyar"
-- back
+- tapOn: { id: "tab-list" }
 - extendedWaitUntil: { visible: "Garanciák keresése", timeout: 20000 }
 - takeScreenshot: polish-large-hu-home
-- tapOn: "Szűrés"
+- tapOn: { id: "ticket-filter" }
 - assertVisible: "Bezárás"
 - takeScreenshot: polish-large-hu-filter
 - tapOn: { id: "sheet-close" }
-- tapOn: "Review kettle"
+- scrollUntilVisible: { element: "Review kettle.*" }
+- tapOn: "Review kettle.*"
 - scrollUntilVisible: { element: "Megnézem: Review kettle.pdf", timeout: 20000 }
 - takeScreenshot: polish-large-hu-documents
 - tapOn: "Megnézem: Review kettle.pdf"
 - extendedWaitUntil: { visible: "100%", timeout: 30000 }
-- extendedWaitUntil: { visible: "1. oldal / 1", timeout: 30000 }
+- extendedWaitUntil: { visible: { id: "pdf-canvas" }, timeout: 30000 }
 - assertVisible: "Mentés"
 - assertVisible: "Megosztás"
 - takeScreenshot: polish-large-hu-viewer
 - back
-- tapOn: "További műveletek"
+- tapOn: { id: "ticket-actions" }
 - assertVisible: "Bezárás"
 - takeScreenshot: polish-large-hu-more
 - scrollUntilVisible: { element: "Törlés", timeout: 20000 }
@@ -32,6 +33,6 @@ appId: dev.warrantly.app
 - takeScreenshot: polish-large-hu-more-scrolled
 - tapOn: { id: "sheet-close" }
 - back
-- tapOn: "Beállítások"
+- tapOn: { id: "tab-settings" }
 - scrollUntilVisible: { element: "English", timeout: 20000 }
 - tapOn: "English"

@@ -1,6 +1,6 @@
 {
   "name": "warrantly",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "private": true,
   "license": "MIT",
   "main": "index.ts",
@@ -10,6 +10,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "test": "node --test \"src/**/*.test.ts\"",
+    "test:recovery": "node --test tests/recovery.test.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "expo lint",
     "postinstall": "patch-package"

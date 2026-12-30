@@ -4,6 +4,10 @@ import { listWarranties, getWarranty, type Db, type Warranty } from './repo.ts';
 
 export async function missingDetails(db: Db): Promise<Warranty[]> {
   const [complete, incomplete, docs] = await Promise.all([listWarranties(db, 'complete'), listWarranties(db, 'needs_input'), db.getAllAsync<{ warranty_id: number; label: string }>('SELECT warranty_id, label FROM attachments WHERE deleted_at IS NULL', [])]);
+  return missingFrom(complete, incomplete, docs);
+}
+
+export function missingFrom(complete: Warranty[], incomplete: Warranty[], docs: { warranty_id: number; label: string }[]) {
   const labels = new Map<number, { label: string }[]>();
   for (const doc of docs) { const group = labels.get(doc.warranty_id) ?? []; group.push(doc); labels.set(doc.warranty_id, group); }
   return [...incomplete.filter(w => !w.details_dismissed), ...complete.filter(w => completeness(w, labels.get(w.id) ?? []).length > 0)];

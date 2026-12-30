@@ -2,14 +2,16 @@ import i18n from '@/i18n';
 import { zipFiles } from './zip';
 import { transferItem, DEFAULT_FIELDS } from './transfer';
 import { Directory, File, Paths } from 'expo-file-system';
-import * as Notifications from 'expo-notifications';
+import { cancelReminders } from '@/reminders';
+import { disableCalendarSync } from '@/calendarSync';
+import { temporaryFile, cleanTemporaryFiles } from '@/temporaryFiles';
 import * as Print from 'expo-print';
 import * as SecureStore from 'expo-secure-store';
 import * as Sharing from 'expo-sharing';
 import Storage from 'expo-sqlite/kv-store';
 import { GoogleOneTapSignIn } from 'react-native-nitro-google-signin';
 import * as DocumentPicker from 'expo-document-picker';
-import { deleteDriveBackups } from '@/backup';
+import { deleteDriveBackups, withBackupQueue } from '@/backup';
 import { sharedPdf, toBase64 } from '@/backup/format.ts';
 import { deleteDocuments, documentExists, readDocument, writeDocument } from '@/documents';
 import { clearLock } from '@/lock/store';
@@ -23,7 +25,7 @@ async function share(file: File, mimeType: string): Promise<void> {
 }
 
 export async function shareText(name: string, content: string, mimeType: string): Promise<void> {
-  const file = new File(Paths.cache, name);
+  const file = temporaryFile(name);
   if (file.exists) file.delete();
   file.create();
   await file.write(content);
@@ -32,7 +34,7 @@ export async function shareText(name: string, content: string, mimeType: string)
 
 export async function sharePdf(name: string, html: string): Promise<void> {
   const { uri } = await Print.printToFileAsync({ html });
-  const file = new File(Paths.cache, name);
+  const file = temporaryFile(name);
   if (file.exists) file.delete();
   await new File(uri).move(file);
   await share(file, 'application/pdf');
@@ -46,7 +48,10 @@ const IMPORT_MAX_BYTES = 100 * 1024 * 1024;
 async function embedDocuments(items: SharedWarranty[]): Promise<SharedWarranty[]> {
   for (const item of items) {
     item.documents = await Promise.all(
-      item.documents.filter((d) => documentExists(d.local_path!)).map(async (d) => ({ filename: d.filename, label: d.label, data: toBase64(await readDocument(d.local_path!)) })),
+      item.documents.map(async (d) => {
+        if (!d.local_path || !documentExists(d.local_path)) throw new Error(i18n.t('assistant.missingDocument'));
+        return { filename: d.filename, label: d.label, data: toBase64(await readDocument(d.local_path)) };
+      }),
     );
   }
   return items;
@@ -90,17 +95,22 @@ export async function importSharedFile(db: Db): Promise<number | null> {
 
 // Everything on this phone goes: warranties, documents, settings, PIN, backup key, reminders, Google
 // sign-in. With `drive`, the backups in Google Drive are deleted first.
-export async function deleteAllData(db: Db, drive: boolean): Promise<void> {
-  if (drive) await deleteDriveBackups();
-  await wipeDb(db);
-  const docs = new Directory(Paths.document, 'attachments');
-  if (docs.exists) docs.delete();
-  Storage.clearSync();
-  await clearLock();
-  await SecureStore.deleteItemAsync('backup_key');
-  await Notifications.cancelAllScheduledNotificationsAsync();
-  await GoogleOneTapSignIn.signOut().catch(() => {});
-  await updateWidget(db).catch(() => {});
+export function deleteAllData(db: Db, drive: boolean) {
+  return withBackupQueue(async () => {
+    await disableCalendarSync();
+    const account = drive ? await deleteDriveBackups() : null;
+    await cancelReminders();
+    cleanTemporaryFiles(true);
+    await wipeDb(db);
+    const docs = new Directory(Paths.document, 'attachments');
+    if (docs.exists) docs.delete();
+    Storage.clearSync();
+    await clearLock();
+    await SecureStore.deleteItemAsync('backup_key');
+    await GoogleOneTapSignIn.signOut().catch(() => {});
+    await updateWidget(db).catch(() => {});
+    return account;
+  });
 }
 
 // One file containing the claim draft, printable summary and untouched selected receipts.
@@ -112,7 +122,7 @@ export async function shareClaimPackage(html: string, text: string, docs: { loca
   if (total > 50 * 1024 * 1024) throw new Error(i18n.t('assistant.tooLarge'));
   const summary = await Print.printToFileAsync({ html });
   const pdf = new File(summary.uri);
-  const file = new File(Paths.cache, `warrantly-claim-${Date.now()}.zip`);
+  const file = temporaryFile(`warrantly-claim-${Date.now()}.zip`);
   try {
     const files: { name: string; data: Uint8Array }[] = [{ name: 'claim.txt', data: new TextEncoder().encode(text) }, { name: 'summary.pdf', data: await pdf.bytes() }];
     for (const [i, doc] of docs.entries()) files.push({ name: `${i + 1}-${doc.filename}`, data: await readDocument(doc.local_path) });

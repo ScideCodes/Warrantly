@@ -2,12 +2,13 @@
 # run.sh enrols a fingerprint and touches the emulator's sensor every 1.5 s during this flow.
 appId: dev.warrantly.app
 ---
-- launchApp
+- runFlow: setup-pin.yaml
+- launchApp: { stopApp: true }
 - extendedWaitUntil: { visible: "Enter your PIN", timeout: 60000 }
-- tapOn: "1"
-- tapOn: "2"
-- tapOn: "3"
-- tapOn: "4"
+- tapOn: { id: "pin-key-1" }
+- tapOn: { id: "pin-key-2" }
+- tapOn: { id: "pin-key-3" }
+- tapOn: { id: "pin-key-4" }
 - extendedWaitUntil: { visible: "Search warranties", timeout: 30000 }
 - tapOn: "Settings"
 - scrollUntilVisible: { element: "Fingerprint or face", direction: UP, timeout: 6000, optional: true }

@@ -5,7 +5,7 @@ mkdir -p out
 APP=dev.warrantly.app
 result() { if [ "$1" = 0 ]; then echo "PASS $2"; else echo "FAIL $2"; FAILED=1; fi; }
 FAILED=0
-adb install -r -g app.apk
+adb install -r -g app.apk || exit 1
 adb logcat -c
 adb logcat -v time ReactNativeJS:V ReactNative:V AndroidRuntime:E ExpoModulesCore:V expo-share-intent:V ExpoShareIntent:V '*:S' > out/applog.txt 2>&1 &
 adb logcat -v time > out/fulllog.txt 2>&1 &
@@ -42,6 +42,7 @@ flow form-source
 flow main
 
 # Share into Warrantly (#3), the way a person does it: Files app, long-press the PDF, Share, Warrantly.
+flow fresh
 adb shell am start -n com.google.android.documentsui/com.android.documentsui.files.FilesActivity
 sleep 3
 flow share
@@ -49,6 +50,7 @@ flow share
 # App icon shortcuts (#21): published by the app, and the link they use opens the add form.
 adb shell dumpsys shortcut | grep -A3 "$APP" | grep -qE "add|scan"; result $? "shortcuts-published"
 adb shell dumpsys shortcut | grep -E "shortcutId|Static|$APP" | head -20 > out/shortcuts.txt
+flow fresh
 adb shell am start -a android.intent.action.VIEW -d "warrantly://warranty/edit" "$APP"
 flow shortcut
 

@@ -4,7 +4,7 @@
 
 Warrantly keeps your warranties on your phone. There is no Warrantly server, no account, no ads and no tracking. The developer cannot see your data.
 
-## Gmail
+## Gmail in the optional owner build
 
 Gmail import is optional. Warrantly asks for Gmail access only when you tap Add Gmail account.
 
@@ -14,7 +14,7 @@ Warrantly's use and transfer of information received from Google APIs adheres to
 
 ## Backups
 
-If you turn backups on, your data is encrypted on this phone with your backup password and stored in your own Google Drive, in a folder only Warrantly can see. Without the password nobody can read it, the developer included. Android's own app backup is switched off for Warrantly, so its database never leaves the phone unencrypted.
+Drive backups are encrypted on your phone and stored in the visible Warrantly Backups folder in your Google Drive. Keep your backup password safe. Recent views, app lock and calendar connections stay on this phone. Android app backup is disabled.
 
 ## Scans and documents
 
@@ -26,7 +26,7 @@ App updates are downloaded from Expo (expo.dev), which sees your IP address like
 
 ## Your choices
 
-Settings > Your data exports everything or deletes everything, including the Drive backups. Disconnect a Gmail account in Settings, and remove Warrantly's access at myaccount.google.com/permissions.
+The JSON export can include extracted text and personal details. It omits document files. Move phone includes documents in an encrypted file. You can erase local data, including the Warrantly calendar, and optionally delete Warrantly backups in the selected Drive account. Copies shared or saved elsewhere stay there.
 
 ## Changes
 

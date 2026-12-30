@@ -1,18 +1,25 @@
 import makeQr from 'qrcode-generator';
 
-// QR sticker for the item itself: scanning it with the phone camera, or with Scan sticker in the app, opens
-// this warranty. The link only means something on a phone that holds the record (ids are per phone).
-export const stickerLink = (id: number): string => `warrantly://warranty/${id}`;
+import type { Db } from './db/repo.ts';
 
-// The warranty id behind a scanned sticker, or null for any other code.
-export function stickerId(data: string): number | null {
-  const m = /^warrantly:\/\/warranty\/(\d+)$/.exec(data.trim());
-  return m ? Number(m[1]) : null;
+// Numeric labels can be decoded for identification, but must never resolve to a reused row.
+export const stickerLink = (id: string | number): string =>
+  `warrantly://warranty/${typeof id === 'number' || id.startsWith('set-') ? id : 'key-' + id}`;
+export function stickerId(data: string): number | string | null {
+  const match = /^warrantly:\/\/warranty\/(\d+|(?:key|set)-[a-f0-9]{32})$/.exec(data.trim());
+  return !match ? null : /^\d+$/.test(match[1]) ? Number(match[1]) : match[1];
+}
+export async function resolveSticker(db: Db, code: string | number | null): Promise<number | null> {
+  if (typeof code !== 'string' || !/^(?:key|set)-[a-f0-9]{32}$/.test(code)) return null;
+  const query = code.startsWith('set-')
+    ? 'SELECT w.id FROM warranties w JOIN bundles b ON b.id=w.bundle_id WHERE b.public_id=? AND w.deleted_at IS NULL ORDER BY w.id LIMIT 1'
+    : 'SELECT id FROM warranties WHERE public_id=? AND deleted_at IS NULL';
+  return (await db.getFirstAsync<{ id: number }>(query, [code.slice(4)]))?.id ?? null;
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-export function stickerHtml(id: number, product: string, endLine: string, hint: string): string {
+export function stickerHtml(id: string | number, product: string, endLine: string, hint: string): string {
   const qr = makeQr(0, 'M');
   qr.addData(stickerLink(id));
   qr.make();

@@ -57,7 +57,7 @@ test('migration from 13 preserves old serial; labeled serials save, edit, backup
   await restoreDb(restored, oldBackup);
   assert.equal(serialSummary((await getWarranty(restored, 1))!), 'OLD-SERIAL');
   assert.equal(serialSummary((await getWarranty(restored, id))!), 'IN-001');
-  assert.equal(await importShared(target, [{ ...shared, warranty: { ...shared.warranty, product_name: 'Legacy AC', serial_number: 'LEGACY-AC', serial_numbers: undefined } }], async () => null), 1);
+  assert.equal(await importShared(target, [{ ...shared, warranty: { ...shared.warranty, public_id: undefined, product_name: 'Legacy AC', serial_number: 'LEGACY-AC', serial_numbers: undefined } }], async () => null), 1);
   assert.equal(serialSummary((await getWarranty(target, 2))!), 'LEGACY-AC');
   const stripped = transferItem(shared, new Set(), new Set());
   assert.equal(stripped.warranty.serial_number, undefined);

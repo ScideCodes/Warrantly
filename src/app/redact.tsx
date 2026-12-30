@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, StyleSheet, useWindowDimensions } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { File } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { useTranslation } from 'react-i18next';
@@ -8,14 +8,15 @@ import PdfPages, { type PdfPage } from '../../modules/pdf-pages';
 import { Text, View } from '@/components/themeMotion';
 import { Page } from '@/components/Page';
 import { Button, Group, Input, Switch } from '@/components/ui';
-import { documentUri } from '@/documents';
+import { deliverCopy } from '@/outbound';
+import { documentUri, deleteDocuments, writeDocument } from '@/documents';
 import { privatePdf } from '@/privatePdf';
 import { maskBetween, type Mask } from '@/redaction';
 import { colors, TYPE, themed } from '@/theme';
 import { withPdfText } from '@/pdfText';
 
 export default function Redact() {
-  const { path } = useLocalSearchParams<{ path: string }>();
+  const { path, session } = useLocalSearchParams<{ path: string; session?: string }>();
   const { t, i18n } = useTranslation();
   const styles = useStyles();
   const { width, height } = useWindowDimensions();
@@ -80,13 +81,26 @@ export default function Redact() {
   async function share() {
     if (!output || !confirmed || visited.size !== pages.length || working.current) return;
     working.current = true; setBusy(true); setError(null);
-    try { await Sharing.shareAsync(output, { mimeType: 'application/pdf', dialogTitle: t('redact.title') }); shared.current = true; }
+    try {
+      if (session) {
+        const name = `reviewed-${Date.now()}-${Math.random().toString(36).slice(2)}.pdf`;
+        await writeDocument(name, await new File(output).bytes());
+        if (!deliverCopy(session, path, name)) {
+          deleteDocuments([name]);
+          throw new Error(t('upgrade.closed'));
+        }
+        router.back();
+      } else {
+        await Sharing.shareAsync(output, { mimeType: 'application/pdf', dialogTitle: t('redact.title') });
+        shared.current = true;
+      }
+    }
     catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { working.current = false; setBusy(false); }
   }
   const move = (next: number) => { setIndex(next); setVisited(s => new Set([...s, next])); };
   return <Page title={t(output ? 'redact.previewTitle' : 'redact.title')} lead={t(output ? 'redact.previewHint' : 'redact.hint')} scrollEnabled={!marking}
-    footer={page ? <Button title={t(output ? 'redact.share' : 'redact.preview')} onPress={() => void (output ? share() : preview())} busy={busy} disabled={busy || (output ? !confirmed || visited.size !== pages.length : !Object.values(masks).some(m => m.length))} /> : undefined}>
+    footer={page ? <Button title={t(output ? session ? 'upgrade.useCopy' : 'redact.share' : 'redact.preview')} onPress={() => void (output ? share() : preview())} busy={busy} disabled={busy || (output ? !confirmed || visited.size !== pages.length : !Object.values(masks).some(m => m.length))} /> : undefined}>
     {!page && !error && <ActivityIndicator color={colors.ink2} />}
     {error && <><Text style={styles.error}>{error}</Text>{!page && error !== t('redact.pageLimit') && <Button kind="secondary" title={t('home.retry')} onPress={() => { setError(null); setAttempt(a => a + 1); }} />}</>}
     {page && <>

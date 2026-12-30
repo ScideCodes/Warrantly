@@ -12,23 +12,34 @@ appId: dev.warrantly.app
 - extendedWaitUntil: { visible: "Warrantly", timeout: 30000 }
 - takeScreenshot: 22b-share-sheet
 - tapOn: "Warrantly"
-- extendedWaitUntil: { visible: "Add warranty", timeout: 60000 }
-- extendedWaitUntil: { visible: "Document attached\\..*", timeout: 60000 }
+- extendedWaitUntil: { visible: { id: "inbox-item-0" }, timeout: 60000 }
 - takeScreenshot: 23-shared-into-app
-- tapOn: { id: "product_name" }
-- inputText: "Shared PDF item"
-- hideKeyboard
-- tapOn: { id: "store_name" }
+- tapOn: { id: "inbox-item-0" }
+- tapOn: "Review import"
+- extendedWaitUntil: { visible: { id: "review-store" }, timeout: 60000 }
+- tapOn: { id: "review-store" }
+- eraseText: 150
 - inputText: "Shop"
 - hideKeyboard
-- scrollUntilVisible: { element: "Save warranty" }
-- waitForAnimationToEnd
-- tapOn: "Save warranty"
-- extendedWaitUntil: { notVisible: "Save warranty", timeout: 20000 }
-- launchApp
-- extendedWaitUntil: { visible: "Search warranties", timeout: 30000 }
-- scrollUntilVisible: { element: "Shared PDF item" }
-- tapOn: "Shared PDF item"
-- scrollUntilVisible: { element: "View", timeout: 20000 }
+- tapOn: { id: "review-date" }
+- tapOn: "Done"
+- scrollUntilVisible: { element: { id: "review-product-0" }, centerElement: true }
+- tapOn: { id: "review-product-0" }
+- eraseText: 200
+- inputText: "Shared PDF item"
+- hideKeyboard
+- scrollUntilVisible: { element: { id: "review-months-0" }, centerElement: true }
+- tapOn: { id: "review-months-0" }
+- eraseText: 5
+- inputText: "24"
+- hideKeyboard
+- tapOn: { id: "review-save" }
+- extendedWaitUntil: { visible: { id: "ticket-search" }, timeout: 30000 }
+- scrollUntilVisible: { element: "Shared PDF item.*" }
+- tapOn: "Shared PDF item.*"
+- scrollUntilVisible: { element: "View: fixture-share.pdf" }
+- tapOn: "View: fixture-share.pdf"
+- extendedWaitUntil: { visible: { id: "pdf-canvas" }, timeout: 30000 }
 - takeScreenshot: 24-shared-saved
+- back
 - back

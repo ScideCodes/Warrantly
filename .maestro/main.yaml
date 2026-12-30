@@ -1,32 +1,10 @@
 appId: dev.warrantly.app
 ---
-# Onboarding: name, then "Later" for the PIN. A new install must not show "What's new".
-- launchApp:
-    clearState: true
-- extendedWaitUntil: { visible: "Your name", timeout: 90000 }
-- tapOn: "Your name"
-- inputText: "Tester"
-- hideKeyboard
-- tapOn: "Continue"
-- tapOn: "Later"
-- extendedWaitUntil: { visible: "Search warranties|Got it", timeout: 30000 }
-- runFlow:
-    when: { visible: "Got it" }
-    commands:
-      - takeScreenshot: BUG-whats-new-on-new-install
-      - tapOn: "Got it"
-- extendedWaitUntil: { visible: "Search warranties", timeout: 30000 }
+- runFlow: fresh.yaml
+- assertNotVisible: "Got it"
 - takeScreenshot: 01-home-empty
-
-# #4 #6 price and category on a new warranty
-- tapOn: "Add a warranty|\\+ Add"
-- extendedWaitUntil: { visible: "Add warranty", timeout: 20000 }
-- tapOn: { id: "product_name" }
-- inputText: "Philips HD9350"
-- hideKeyboard
-- tapOn: { id: "store_name" }
-- inputText: "MediaMarkt"
-- hideKeyboard
+- runFlow: { file: create-ticket.yaml, env: { PRODUCT: "Philips HD9350", STORE: "MediaMarkt" } }
+- scrollUntilVisible: { element: "More details.*" }
 - tapOn: "More details.*"
 - scrollUntilVisible: { element: "Appliances" }
 - waitForAnimationToEnd
@@ -37,34 +15,35 @@ appId: dev.warrantly.app
 - inputText: "19990"
 - hideKeyboard
 - takeScreenshot: 02-form
-- scrollUntilVisible: { element: "Save warranty" }
+- scrollUntilVisible: { element: "Save ticket" }
 - waitForAnimationToEnd
 - takeScreenshot: 02b-before-save
-- tapOn: "Save warranty"
+- tapOn: "Save ticket"
 - takeScreenshot: 02c-after-save
 - runFlow:
-    when: { visible: "Add warranty" }
+    when: { visible: "New ticket" }
     commands:
       - scrollUntilVisible: { element: "Product", direction: UP }
       - takeScreenshot: 02d-top-after-save
-- extendedWaitUntil: { visible: "Philips HD9350", timeout: 20000 }
+- extendedWaitUntil: { visible: "Philips HD9350.*", timeout: 20000 }
 - tapOn: "Filter"
 - assertVisible: "Total value: .*"
-- tapOn: "Appliances"
-- assertVisible: "Showing: Appliances"
+- scrollUntilVisible: { element: "Appliances.*" }
+- tapOn: "Appliances.*"
+- assertVisible: "Philips HD9350.*"
 - takeScreenshot: 03b-menu-filter
-- tapOn: "Showing: Appliances"
+- tapOn: "Appliances"
 - takeScreenshot: 03-home-total
 
 # Detail: price, category, #10 brand support, #9 history
-- tapOn: "Philips HD9350"
-- extendedWaitUntil: { visible: "Price", timeout: 20000 }
-- scrollUntilVisible: { element: "Appliances" }
-- scrollUntilVisible: { element: "Find Philips support" }
+- tapOn: "Philips HD9350.*"
+- extendedWaitUntil: { visible: "Price.*", timeout: 20000 }
+- scrollUntilVisible: { element: ".*MediaMarkt.*Appliances.*" }
+- scrollUntilVisible: { element: "Manufacturer support.*" }
 - waitForAnimationToEnd
-- scrollUntilVisible: { element: "e.g. Sent for repair" }
+- scrollUntilVisible: { element: { id: "history-entry" } }
 - waitForAnimationToEnd
-- tapOn: "e.g. Sent for repair"
+- tapOn: { id: "history-entry" }
 - inputText: "Sent for repair"
 - hideKeyboard
 - tapOn: "Add"
@@ -73,27 +52,30 @@ appId: dev.warrantly.app
 
 # #7 another warranty for the same purchase
 - tapOn: "More actions"
+- scrollUntilVisible: { element: "Add another warranty.*" }
 - tapOn: "Add another warranty \\(e.g. extended plan\\)"
-- extendedWaitUntil: { visible: "Add warranty", timeout: 20000 }
-- scrollUntilVisible: { element: "Extended plan" }
+- extendedWaitUntil: { visible: "New ticket", timeout: 20000 }
+- scrollUntilVisible: { element: "Extended" }
 - waitForAnimationToEnd
-- tapOn: "Extended plan"
-- scrollUntilVisible: { element: "Save warranty" }
+- tapOn: "Extended"
+- scrollUntilVisible: { element: "Save ticket" }
 - waitForAnimationToEnd
-- tapOn: "Save warranty"
+- tapOn: "Save ticket"
 - scrollUntilVisible: { element: "Other warranties for this purchase" }
 - waitForAnimationToEnd
-- assertVisible: ".*Extended plan.*"
+- assertVisible: ".*Extended.*"
 - takeScreenshot: 05-covers
 
 # #2 several documents, and the PDF viewer
+- scrollUntilVisible: { element: "Add document", direction: UP, optional: true, timeout: 5000 }
 - scrollUntilVisible: { element: "Add document" }
 - waitForAnimationToEnd
 - tapOn: "Add document"
 - tapOn: "Attach a photo or PDF"
 - runFlow: { file: pick-file.yaml, env: { FILE: fixture-invoice.pdf } }
-- scrollUntilVisible: { element: "View", timeout: 30000, direction: UP, optional: true }
-- scrollUntilVisible: { element: "View", timeout: 30000 }
+- scrollUntilVisible: { element: "View: .*", timeout: 30000, direction: UP, optional: true }
+- scrollUntilVisible: { element: "View: .*", timeout: 30000 }
+- scrollUntilVisible: { element: "Add document", direction: UP, optional: true, timeout: 5000 }
 - scrollUntilVisible: { element: "Add document" }
 - waitForAnimationToEnd
 - tapOn: "Add document"
@@ -130,6 +112,7 @@ appId: dev.warrantly.app
 
 # Test reminder arrives as a notification
 - tapOn: "More actions"
+- scrollUntilVisible: { element: "Send a test reminder in 5 seconds" }
 - tapOn: "Send a test reminder in 5 seconds"
 - extendedWaitUntil: { visible: "never-shown-wait-8s", timeout: 8000, optional: true }
 - swipe: { start: "50%, 1%", end: "50%, 80%" }
@@ -157,24 +140,23 @@ appId: dev.warrantly.app
 # Settings: #16 language, #15 reminders, #11 import, #5 #12 export, #17 #13 #19 help/privacy/what's new, #20 rate
 - extendedWaitUntil: { visible: "Search warranties", timeout: 20000 }
 - assertVisible: ".*Philips HD9350.*"
-- tapOn: "Settings"
+- tapOn: { id: "tab-settings" }
 - extendedWaitUntil: { visible: "Settings", timeout: 20000 }
 - scrollUntilVisible: { element: "Magyar", direction: UP, timeout: 6000, optional: true }
 - scrollUntilVisible: { element: "Magyar" }
 - tapOn: "Magyar"
 - assertVisible: "Beállítások"
 - takeScreenshot: 13-hungarian
-- tapOn: "Telefon"
+- tapOn: { id: "choice-en" }
 - assertVisible: "Settings"
-- scrollUntilVisible: { element: "60 days before", direction: UP, timeout: 6000, optional: true }
+- scrollUntilVisible: { element: { id: "alert-schedule" }, direction: UP, centerElement: true }
+- tapOn: { id: "alert-schedule" }
 - scrollUntilVisible: { element: "60 days before" }
-- waitForAnimationToEnd
 - tapOn: "60 days before"
-- scrollUntilVisible: { element: "Time", direction: UP, timeout: 6000, optional: true }
-- scrollUntilVisible: { element: "Time" }
-- waitForAnimationToEnd
-- tapOn: "Time"
-- tapOn: "OK"
+- tapOn: { id: "sheet-close" }
+- scrollUntilVisible: { element: { id: "alert-time" }, direction: UP, centerElement: true }
+- tapOn: { id: "alert-time" }
+- tapOn: "Done"
 - takeScreenshot: 14-reminders
 - scrollUntilVisible: { element: "Open a shared list", direction: UP, timeout: 6000, optional: true }
 - scrollUntilVisible: { element: "Open a shared list" }
@@ -198,25 +180,25 @@ appId: dev.warrantly.app
 - extendedWaitUntil: { visible: ".*(Share|Sharing|Nearby|Bluetooth|Drive|Gmail|Messages|Copy).*", timeout: 30000 }
 - takeScreenshot: 17-share-csv
 - back
-- scrollUntilVisible: { element: "Save all my data to a file", direction: UP, timeout: 6000, optional: true }
-- scrollUntilVisible: { element: "Save all my data to a file" }
+- scrollUntilVisible: { element: { id: "export-records" }, direction: UP, timeout: 6000, optional: true }
+- scrollUntilVisible: { element: { id: "export-records" } }
 - waitForAnimationToEnd
-- tapOn: "Save all my data to a file"
+- tapOn: { id: "export-records" }
 - extendedWaitUntil: { visible: ".*(Share|Sharing|Nearby|Bluetooth|Drive|Gmail|Messages|Copy).*", timeout: 30000 }
 - back
 - scrollUntilVisible: { element: "Help and feedback", direction: UP , optional: true, timeout: 8000 }
 - scrollUntilVisible: { element: "Help and feedback" }
 - waitForAnimationToEnd
 - tapOn: "Help and feedback"
-- tapOn: "Why doesn't a purchase show up\\?"
-- assertVisible: "Warrantly only imports.*"
+- tapOn: "How do I add a purchase\\?"
+- assertVisible: "Tap Add to enter.*"
 - takeScreenshot: 18-help
 - scrollUntilVisible: { element: "Privacy policy", direction: UP, timeout: 6000, optional: true }
 - scrollUntilVisible: { element: "Privacy policy" }
 - waitForAnimationToEnd
 - tapOn: "Privacy policy"
-- scrollUntilVisible: { element: ".*Limited Use.*", direction: UP, timeout: 6000, optional: true }
-- scrollUntilVisible: { element: ".*Limited Use.*" }
+- scrollUntilVisible: { element: ".*visible Warrantly Backups.*", direction: UP, timeout: 6000, optional: true }
+- scrollUntilVisible: { element: ".*visible Warrantly Backups.*" }
 - waitForAnimationToEnd
 - takeScreenshot: 19-privacy
 - back
@@ -224,7 +206,7 @@ appId: dev.warrantly.app
 - scrollUntilVisible: { element: "What's new" }
 - waitForAnimationToEnd
 - tapOn: "What's new"
-- assertVisible: ".*Several documents per warranty.*"
+- assertVisible: "Check receipts before a restore.*"
 - tapOn: "Got it"
 - back
 - scrollUntilVisible: { element: "Rate Warrantly", direction: UP , optional: true, timeout: 8000 }
@@ -237,22 +219,24 @@ appId: dev.warrantly.app
       - back
 - extendedWaitUntil: { visible: "Rate Warrantly", timeout: 20000 }
 
-# #14 dark mode: the app restarts in the dark palette
+# #14 dark mode: the palette changes in place
 - scrollUntilVisible: { element: "Dark", direction: UP , optional: true, timeout: 8000 }
 - scrollUntilVisible: { element: "Dark" }
 - waitForAnimationToEnd
 - tapOn: "Dark"
+- tapOn: { id: "tab-list" }
 - extendedWaitUntil: { visible: "Search warranties", timeout: 90000 }
 - assertVisible: ".*Shared Kettle.*"
 - takeScreenshot: 20-dark-home
-- tapOn: "Philips HD9350"
-- extendedWaitUntil: { visible: "Store", timeout: 20000 }
+- tapOn: "Philips HD9350.*"
+- extendedWaitUntil: { visible: "Ticket", timeout: 20000 }
 - takeScreenshot: 21-dark-detail
 - back
-- tapOn: "Settings"
+- tapOn: { id: "tab-settings" }
 - takeScreenshot: 22-dark-settings
 - scrollUntilVisible: { element: "Light", direction: UP , optional: true, timeout: 8000 }
 - scrollUntilVisible: { element: "Light" }
 - waitForAnimationToEnd
 - tapOn: "Light"
+- tapOn: { id: "tab-list" }
 - extendedWaitUntil: { visible: "Search warranties", timeout: 90000 }

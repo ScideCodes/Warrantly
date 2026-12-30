@@ -7,6 +7,8 @@ export interface PdfPage {
 }
 
 declare class PdfPagesModule extends NativeModule<Record<string, never>> {
+  layoutPages(fileUri: string, limit: number): Promise<{ pageCount: number; pages: PdfPage[] }>;
+  renderViewPage(fileUri: string, width: number, index: number): Promise<string>;
   // Renders every page of a local PDF to an image `width` pixels wide.
   render(fileUri: string, width: number): Promise<PdfPage[]>;
   // The first page only, cached by file, width and change time. Rejects for a missing or unreadable PDF.

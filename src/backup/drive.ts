@@ -44,11 +44,21 @@ export function driveClient(getToken: () => Promise<string>, fetchFn: typeof fet
     return cachedFolderId!;
   }
 
-  // shortcut: one page of 1000 files (5 backups + one file per document); page through when a user can have more.
   async function list(): Promise<DriveFile[]> {
     const parent = await folderId();
-    const res = await call(`${API}/files?q=${q(`'${parent}' in parents and trashed = false`)}&orderBy=createdTime desc&pageSize=1000&fields=files(id,name,createdTime)`);
-    return (await res.json()).files ?? [];
+    const files: DriveFile[] = [];
+    const seen = new Set<string>();
+    let token = '';
+    do {
+      if (seen.has(token)) throw new Error('Drive returned a repeated page');
+      seen.add(token);
+      const page = token ? '&pageToken=' + q(token) : '';
+      const res = await call(`${API}/files?q=${q(`'${parent}' in parents and trashed = false`)}&orderBy=createdTime desc&pageSize=1000&fields=nextPageToken,files(id,name,createdTime)${page}`);
+      const body = await res.json();
+      files.push(...(body.files ?? []));
+      token = body.nextPageToken ?? '';
+    } while (token);
+    return files;
   }
 
   async function upload(name: string, text: string): Promise<string> {

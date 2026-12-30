@@ -33,7 +33,7 @@ import { setBundleLead } from '@/settings';
 import { WarrantyDetailSkeleton } from '@/components/Skeleton';
 import { saveKnownText } from '@/docIndex';
 import { recordWarranty } from '@/recentStore';
-import { purgeBefore, showUndo } from '@/undo';
+import { commitDeletion, showUndo } from '@/undo';
 import { shareWarranties } from '@/dataTools';
 import { openViewer } from '@/docOpen';
 import { deleteDocuments, documentExists, importDocument, openDocument, pickPhoto, readImportDocument, saveDocument, scanDocument } from '@/documents';
@@ -42,7 +42,7 @@ import { useProductPhoto } from '@/components/useProductPhoto';
 import { rescheduleReminders, sendTestReminder } from '@/reminders';
 import { Page } from '@/components/Page';
 import * as Print from 'expo-print';
-import { stickerHtml } from '@/sticker';
+import { resolveSticker, stickerHtml } from '@/sticker';
 import { showAlert } from '@/components/Dialog';
 import { Button, RoundButton, Input, reduceMotion, Row, TILE } from '@/components/ui';
 import { colors, pairWidth, RADIUS, ROW_X, TYPE, themed, useRoom } from '@/theme';
@@ -126,7 +126,7 @@ export default function WarrantyDetail() {
     useCallback(() => {
       let active = true;
       void getDb().then(async (db) => {
-        const n = Number(id);
+        const n = /^\d+$/.test(id) ? Number(id) : (await resolveSticker(db, id)) ?? -1;
         const [found, attachments, entries, cl, rem, cols, inCols] = await Promise.all([
           getWarranty(db, n), listAttachments(db, n), listHistory(db, n), listClaims(db, n), listCustomReminders(db, n), listCollections(db), collectionsOf(db, n),
         ]);
@@ -180,12 +180,12 @@ export default function WarrantyDetail() {
   // Shortlist 9: removed at once, with Undo for a few seconds; the file goes only when nothing else uses it.
   async function removeDocument(d: Attachment) {
     const db = await getDb();
-    await softDeleteAttachment(db, d.id);
+    const deletion = await softDeleteAttachment(db, d.id);
     setDocs(await listAttachments(db, w!.id));
     showUndo({
       message: t('undo.documentRemoved'),
-      undo: async () => { await undoDeleteAttachment(db, d.id); if (mounted.current) setDocs(await listAttachments(db, w!.id)); },
-      commit: () => purgeBefore(new Date(Date.now() + 1000).toISOString()),
+      undo: async () => { await undoDeleteAttachment(db, d.id, deletion.token); if (mounted.current) setDocs(await listAttachments(db, w!.id)); },
+      commit: () => commitDeletion(deletion),
     });
   }
   async function relabel(d: Attachment, label: DocLabel) {
@@ -217,7 +217,7 @@ export default function WarrantyDetail() {
     setProposal(null);
     try {
       const db = await getDb();
-      await updateWarranty(db, w!.id, next.input);
+      await updateWarranty(db, w!.id, next.input, undefined, false);
       void rescheduleReminders(db).catch(() => {});
       await reloadExtras();
     } catch (e) {
@@ -366,11 +366,11 @@ export default function WarrantyDetail() {
   async function deleteNow() {
     const db = await getDb();
     const ids = [w!.id];
-    await softDeleteWarranties(db, ids);
+    const deletion = await softDeleteWarranties(db, ids);
     showUndo({
       message: t('undo.deleted', { name: product }),
-      undo: async () => { await undoDeleteWarranties(db, ids); await rescheduleReminders(db).catch(() => {}); },
-      commit: () => purgeBefore(new Date(Date.now() + 1000).toISOString()),
+      undo: async () => { await undoDeleteWarranties(db, ids, deletion.token); await rescheduleReminders(db).catch(() => {}); },
+      commit: () => commitDeletion(deletion),
     });
     void rescheduleReminders(db).catch(() => {});
     goBack();
@@ -403,7 +403,9 @@ export default function WarrantyDetail() {
     }
   }
   async function setClaimStatus(c: Claim, status: ClaimStatus) {
-    await updateClaim(await getDb(), c.id, { status, notes: c.notes }, today);
+    const db = await getDb();
+    await updateClaim(db, c.id, { status, notes: c.notes }, today);
+    await rescheduleReminders(db);
     await reloadExtras();
   }
 
@@ -481,8 +483,15 @@ export default function WarrantyDetail() {
               key: 'sticker',
               icon: 'qr-code-outline',
               label: t('sticker.print'),
-              onPress: () => void Print.printAsync({ html: stickerHtml(w.id, w.product_name ?? product, t('warranty.endsOn', { date: date(w.end_date) }), t('sticker.printHint')) }).catch((e) => showAlert(String(e))),
+              onPress: () => void Print.printAsync({ html: stickerHtml(w.public_id!, w.product_name ?? product, t('warranty.endsOn', { date: date(w.end_date) }), t('sticker.printHint')) }).catch((e) => showAlert(String(e))),
             },
+            ...(w.bundle_id ? [{
+              key: 'setLabel', icon: 'qr-code-outline' as const, label: t('upgrade.setLabel'),
+              onPress: async () => {
+                const b = await (await getDb()).getFirstAsync<{ public_id: string }>('SELECT public_id FROM bundles WHERE id=?', [w.bundle_id!]);
+                if (b) await Print.printAsync({ html: stickerHtml('set-' + b.public_id, t('upgrade.build'), [w, ...bundle].map(x => x.product_name).join(' · '), t('sticker.printHint')) }).catch(e => showAlert(String(e)));
+              },
+            }] : []),
             { key: 'archive', icon: 'archive-outline', label: t(w.archived_at ? 'bulk.unarchive' : 'bulk.archive'), onPress: () => void archiveToggle() },
             {
               key: 'test',
@@ -522,7 +531,7 @@ export default function WarrantyDetail() {
     labelFor ? { title: t('docs.changeLabel'), sections: [{ options: DOC_LABELS.map((l) => ({ key: l, label: t(`docLabel.${l}`), selected: labelFor.label === l, onPress: () => void relabel(labelFor, l) })) }] }
       : claimFor ? { title: claimFor.title, sections: [
         { title: t('claims.status'), options: CLAIM_STATUSES.map((s) => ({ key: s, label: t(`claims.status_${s}`), selected: claimFor.status === s, onPress: () => void setClaimStatus(claimFor, s) })) },
-        { options: [{ key: 'del', icon: 'trash-outline', label: t('claims.delete'), destructive: true, onPress: () => void getDb().then((db) => deleteClaim(db, claimFor.id)).then(reloadExtras) }] },
+        { options: [{ key: 'del', icon: 'trash-outline', label: t('claims.delete'), destructive: true, onPress: () => void getDb().then((db) => deleteClaim(db, claimFor.id).then(() => rescheduleReminders(db))).then(reloadExtras) }] },
       ] }
         : sheet === 'collections' ? { title: t('collections.title'), sections: [{ options: [
           ...allCollections.map((c) => ({ key: String(c.id), label: c.name, selected: mine.includes(c.id), onPress: () => void getDb().then((db) => setMembership(db, c.id, [w.id], !mine.includes(c.id))).then(reloadExtras) })),
@@ -550,7 +559,7 @@ export default function WarrantyDetail() {
     w.coverage && { label: t('form.coverage'), value: t(`coverage.${w.coverage}`) },
     { label: t('warranty.length'), value: lengthLabel(t, w) },
     { label: t('warranty.endDate'), value: date(w.end_date) },
-    returnBy && returnBy >= today && { label: t('detail.returnBy'), value: `${date(returnBy)} (${t('detail.returnHint')})` },
+    returnBy && returnBy >= today && { label: t('detail.returnBy'), value: `${date(returnBy)} (${t(w.return_by ? 'upgrade.customPolicy' : 'detail.returnHint')})` },
     w.price !== null && w.currency && { label: t('form.price'), value: formatMoney(w.price, w.currency, i18n.language) },
     w.category && { label: t('form.category'), value: t(`category.${w.category}`) },
     w.order_number && { label: t('warranty.orderNumber'), value: w.order_number },
@@ -568,7 +577,7 @@ export default function WarrantyDetail() {
       <Page
         title={t('detail.ticket')}
         compact
-        trailing={<RoundButton icon="ellipsis-horizontal" label={t('detail.more')} onPress={() => setSheet('more')} />}
+        trailing={<RoundButton testID="ticket-actions" icon="ellipsis-horizontal" label={t('detail.more')} onPress={() => setSheet('more')} />}
         head={
           // 1. What it is, and how long it is covered: the warranty ticket, with the serial number on its stub.
           <View style={styles.hero}>
@@ -648,7 +657,7 @@ export default function WarrantyDetail() {
                 </View>
                 {!missing && (
                   <View style={[styles.docActions, stackActions && styles.stacked]}>
-                    <Button title={t('detail.view')} icon="eye-outline" onPress={() => viewDocument(d)} accessibilityLabel={`${t('detail.view')}: ${d.filename}`} style={!stackActions && styles.docButton} />
+                    <Button testID={`view-document-${d.id}`} title={t('detail.view')} icon="eye-outline" onPress={() => viewDocument(d)} accessibilityLabel={`${t('detail.view')}: ${d.filename}`} style={!stackActions && styles.docButton} />
                     <Button
                       kind="secondary"
                       title={t(documentBusy === d.id ? 'viewer.saving' : 'detail.save')}
@@ -756,7 +765,9 @@ export default function WarrantyDetail() {
           {claims.map((c, i) => (
             <Row key={c.id} separator={i > 0} onPress={() => setSheet({ claim: c })} chevron accessibilityLabel={`${c.title}, ${t(`claims.status_${c.status}`)}`}>
               <View style={styles.flex}>
-                <Text style={styles.noteText}>{c.title}</Text>
+                <Text style={styles.noteText}>{[c.title, c.case_number].filter(Boolean).join(' · ')}</Text>
+                {!!c.follow_up && c.status !== 'resolved' && <Text style={styles.docType}>{t('upgrade.follow')} · {date(c.follow_up)}</Text>}
+                {!!c.evidence && <Text style={styles.docType}>{c.evidence}</Text>}
                 <Text style={styles.docType}>{`${t(`claims.status_${c.status}`)} · ${date(c.submitted_on)}${c.resolved_on ? ` – ${date(c.resolved_on)}` : ''}`}</Text>
               </View>
             </Row>
@@ -818,7 +829,7 @@ export default function WarrantyDetail() {
             </Row>
           ))}
           <View style={[styles.noteRow, history.length > 0 && styles.noteRowLine]}>
-            <Input style={styles.noteInput} value={note} onChangeText={setNote} placeholder={t('detail.notePlaceholder')} accessibilityLabel={t('detail.history')} onSubmitEditing={addNote} />
+            <Input testID="history-entry" style={styles.noteInput} value={note} onChangeText={setNote} placeholder={t('detail.notePlaceholder')} accessibilityLabel={t('detail.history')} onSubmitEditing={addNote} />
             <Button kind="secondary" title={t('detail.addNote')} onPress={addNote} />
           </View>
         </Section>

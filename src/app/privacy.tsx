@@ -1,3 +1,4 @@
+import { isGmailImportEnabled } from '@/features';
 import { Text } from '@/components/themeMotion';
 import { StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -8,7 +9,8 @@ import { colors, TYPE, themed } from '@/theme';
 export default function Privacy() {
   const styles = useStyles();
   const { t } = useTranslation();
-  const paragraphs = t('privacy.body', { returnObjects: true }) as string[];
+  const common = t('privacy.body', { returnObjects: true }) as string[];
+  const paragraphs = isGmailImportEnabled() ? [...common.slice(0, 2), ...(t('privacy.gmail', { returnObjects: true }) as string[]), ...common.slice(2)] : common;
   return (
     <Page title={t('privacy.title')} contentContainerStyle={styles.content}>
       {paragraphs.map((p, i) => (

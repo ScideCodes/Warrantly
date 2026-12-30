@@ -1,3 +1,4 @@
+import { temporaryFile } from './temporaryFiles';
 import { File } from 'expo-file-system';
 import * as Print from 'expo-print';
 import type { PdfPage } from '../modules/pdf-pages';
@@ -13,5 +14,8 @@ export async function privatePdf(pages: PdfPage[], masks: Record<number, Mask[]>
     await new Promise(resolve => setTimeout(resolve, 0));
   }
   const result = await Print.printToFileAsync({ html: privatePdfHtml(images), width: 595, height: 842 });
-  return result.uri;
+  const file = new File(result.uri);
+  const target = temporaryFile('reviewed-' + file.name);
+  await file.move(target);
+  return target.uri;
 }

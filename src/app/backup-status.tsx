@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import AppIcon from '@/components/Icon';
 import { Page } from '@/components/Page';
 import { Button, Group } from '@/components/ui';
+import { getSetting } from '@/settings';
 import { runBackup, type BackupStep } from '@/backup';
 import { backupStepText } from '@/backupSteps';
 import type { BackupHealth } from '@/backupHealth';
@@ -69,6 +70,7 @@ export default function BackupStatus() {
           <AppIcon name={good ? 'checkmark-circle' : bad ? 'alert-circle' : health.state === 'off' ? 'cloud-offline-outline' : 'time-outline'} size={28} color={good ? colors.ok : health.state === 'failed' ? colors.bad : health.state === 'overdue' ? colors.warn : colors.ink2} />
           <Text style={styles.headline}>{headline}</Text>
           <Text style={styles.detail}>{busy ? (step ? backupStepText(t, step) : t('backup.working')) : detail}</Text>
+          {good && getSetting('verified_count') !== null && <Text style={styles.detail}>{t('upgrade.verifiedCount', { count: Number(getSetting('verified_count')) })}</Text>}
         </View>
         {health.state === 'off'
           ? <Button title={t('health.turnOn')} onPress={() => router.push('/settings')} />

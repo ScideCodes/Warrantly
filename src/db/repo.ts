@@ -1,6 +1,6 @@
 import type { ParseResult, StoreRules } from '../parser/types.ts';
 import { DEFAULT_WARRANTY_MONTHS, IGNORED_SENDERS } from '../parser/keywords.ts';
-import { endDate, returnDeadline } from '../warranty.ts';
+import { endDate, returnDeadline, isValidYmd, todayYmd } from '../warranty.ts';
 import { serialFields } from '../serialNumbers.ts';
 
 type Param = string | number | null;
@@ -205,6 +205,26 @@ const MIGRATIONS = [
    END;`,
   // v16: hide optional missing-detail prompts without changing warranty data.
   `ALTER TABLE warranties ADD COLUMN details_dismissed INTEGER NOT NULL DEFAULT 0;`,
+  // v17: immutable references across backups and transfers, scoped undo, outstanding work.
+  `ALTER TABLE warranties ADD COLUMN public_id TEXT;
+   UPDATE warranties SET public_id = lower(hex(randomblob(16)));
+   CREATE UNIQUE INDEX warranty_public_id ON warranties(public_id);
+   CREATE TRIGGER assign_warranty_key AFTER INSERT ON warranties WHEN NEW.public_id IS NULL BEGIN
+     UPDATE warranties SET public_id = lower(hex(randomblob(16))) WHERE id = NEW.id;
+   END;
+   ALTER TABLE warranties ADD COLUMN delete_token TEXT;
+   ALTER TABLE attachments ADD COLUMN delete_token TEXT;
+   ALTER TABLE inbox ADD COLUMN replacement_key TEXT;
+   ALTER TABLE sources ADD COLUMN pending_docs INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE claims ADD COLUMN case_number TEXT;
+   ALTER TABLE claims ADD COLUMN follow_up TEXT;
+   ALTER TABLE claims ADD COLUMN evidence TEXT;
+   ALTER TABLE bundles ADD COLUMN public_id TEXT;
+   UPDATE bundles SET public_id = lower(hex(randomblob(16)));
+   CREATE UNIQUE INDEX bundle_public_id ON bundles(public_id);
+   CREATE TRIGGER assign_bundle_key AFTER INSERT ON bundles WHEN NEW.public_id IS NULL BEGIN
+     UPDATE bundles SET public_id = lower(hex(randomblob(16))) WHERE id = NEW.id;
+   END;`,
 ];
 
 export const MIGRATIONS_FOR_TEST: readonly string[] = MIGRATIONS;
@@ -266,7 +286,7 @@ export async function loadStoreRules(db: Db): Promise<StoreRules> {
 // records so they can be reviewed later (section 8). Returns only get a source row until
 // matching lands in build step 6.
 // Returns the ids of the warranties the mail created or was merged into.
-export async function saveResult(db: Db, accountId: number, r: ParseResult, now = new Date().toISOString()): Promise<number[]> {
+export async function saveResult(db: Db, accountId: number, r: ParseResult, now = new Date().toISOString(), pendingDocs = false): Promise<number[]> {
   const ids: number[] = [];
   await db.withTransactionAsync(async () => {
     const products = r.kind === 'return' ? [] : r.items.length ? r.items : [null];
@@ -292,6 +312,7 @@ export async function saveResult(db: Db, accountId: number, r: ParseResult, now 
       ids.push(res.lastInsertRowId);
     }
     if (!products.length) await insertSource(db, accountId, null, r);
+    if (pendingDocs) await db.runAsync('UPDATE sources SET pending_docs=1 WHERE account_id=? AND message_id=?', [accountId, r.messageId]);
     if (r.kind === 'return') {
       await db.runAsync(
         'INSERT INTO returns (account_id, message_id, store_domain, order_number, products, received_at) VALUES (?, ?, ?, ?, ?, ?)',
@@ -303,13 +324,13 @@ export async function saveResult(db: Db, accountId: number, r: ParseResult, now 
 }
 
 // One shop order sends several mails naming the same product (order, packing, pickup, review request).
-// shortcut: same store + same product name within 60 days counts as one purchase, so buying the same
-// item twice in two months merges; upgrade with order numbers in build step 6 (dedupe).
+// Only merge the same order, or matching undated-order identifiers on the exact purchase day.
 async function mergeIntoExisting(db: Db, accountId: number, r: ParseResult, product: string): Promise<number | null> {
   const hit = await db.getFirstAsync<{ id: number }>(
     `SELECT id FROM warranties WHERE account_id = ? AND store_domain = ? AND product_name = ? AND status != 'ignored' AND deleted_at IS NULL
-       AND abs(julianday(purchase_date) - julianday(?)) <= 60 LIMIT 1`,
-    [accountId, r.storeDomain, product, r.purchaseDate],
+       AND abs(julianday(purchase_date) - julianday(?)) <= 60
+       AND ((order_number = ? AND ? IS NOT NULL) OR (order_number IS NULL AND ? IS NULL AND purchase_date = ?)) LIMIT 1`,
+    [accountId, r.storeDomain, product, r.purchaseDate, r.orderNumber, r.orderNumber, r.orderNumber, r.purchaseDate],
   );
   if (!hit) return null;
   // The earliest mail is closest to the purchase; a confirmed start date is left alone.
@@ -332,6 +353,7 @@ function insertSource(db: Db, accountId: number, warrantyId: number | null, r: P
 
 export interface WarrantyRow {
   id: number;
+  public_id?: string;
   account_id: number | null;
   origin: 'gmail' | 'manual' | 'scan';
   product_name: string | null;
@@ -459,19 +481,20 @@ export async function addManualWithDocument(db: Db, w: WarrantyInput, localPath:
     if (replacementOf !== undefined && !(await getWarranty(db, replacementOf))) throw new Error('Original warranty not found');
     id = await addManual(db, w, localPath ? 'scan' : 'manual');
     if (replacementOf !== undefined) await db.runAsync('UPDATE warranties SET replacement_of = ? WHERE id = ?', [replacementOf, id]);
-    if (localPath) await addAttachment(db, id, `${w.product_name}.pdf`, localPath);
+    if (localPath) await addAttachment(db, id, `${w.product_name}.pdf`, localPath, 'receipt');
   });
   return id;
 }
 
 // Editing confirms the item: suggested labels go, and a needs-input item becomes complete. The origin stays:
 // a mail import keeps its 14-day return window and its account.
-export async function updateWarranty(db: Db, id: number, w: WarrantyInput, now = new Date().toISOString()): Promise<void> {
+export async function updateWarranty(db: Db, id: number, w: WarrantyInput, now = new Date().toISOString(), confirm = true): Promise<void> {
   const previous = w.serial_numbers === undefined ? await db.getFirstAsync<{ serial_number: string | null; serial_numbers: string | null }>('SELECT serial_number, serial_numbers FROM warranties WHERE id = ?', [id]) : null;
   w = { ...w, ...serialFields(w, previous ?? undefined) };
   await db.runAsync(
-    `UPDATE warranties SET ${FIELDS.map((f) => `${f} = ?`).join(', ')}, start_is_suggested = 0, length_is_suggested = 0,
-       status = 'complete', missing_fields = '[]', updated_at = ? WHERE id = ?`,
+    `UPDATE warranties SET ${FIELDS.map((f) => `${f} = ?`).join(', ')},
+       ${confirm ? "start_is_suggested = 0, length_is_suggested = 0, status = 'complete', missing_fields = '[]'," : ''}
+       updated_at = ? WHERE id = ?`,
     [...FIELDS.map((f) => w[f] ?? null), now, id],
   );
 }
@@ -523,12 +546,13 @@ export async function purgeWarrantyRows(db: Db, id: number): Promise<string[]> {
 // --- Sharing with another phone (household): warranties as a file, merged in on the other side ---
 
 export interface SharedWarranty {
+  needsInput?: boolean;
   warranty: Record<string, unknown>;
   history: { date: string; note: string }[];
   documents: { filename: string; local_path?: string; data?: string; label?: string }[]; // local_path on the sending phone, data (base64) in the file
 }
 
-const SHARED_COLUMNS = ['product_name', 'store_name', 'store_domain', 'purchase_date', 'warranty_start_date', 'warranty_months', 'order_number',
+const SHARED_COLUMNS = ['public_id', 'product_name', 'store_name', 'store_domain', 'purchase_date', 'warranty_start_date', 'warranty_months', 'order_number',
   'serial_number', 'serial_numbers', 'notes', 'contact_email', 'contact_phone', 'website_url', 'price', 'currency', 'category', 'coverage', 'return_by'] as const;
 
 export async function sharedWarranties(db: Db, ids: number[]): Promise<SharedWarranty[]> {
@@ -538,6 +562,7 @@ export async function sharedWarranties(db: Db, ids: number[]): Promise<SharedWar
     if (!w) continue;
     out.push({
       warranty: Object.fromEntries(SHARED_COLUMNS.map((c) => [c, c === 'return_by' ? returnDeadline(w as unknown as Warranty) : w[c] ?? null])),
+      ...(w.status === 'needs_input' ? { needsInput: true } : {}),
       history: await db.getAllAsync('SELECT date, note FROM history WHERE warranty_id = ? ORDER BY id', [id]),
       documents: await db.getAllAsync('SELECT filename, local_path, label FROM attachments WHERE warranty_id = ? AND deleted_at IS NULL ORDER BY id', [id]),
     });
@@ -550,6 +575,7 @@ export async function sharedWarranties(db: Db, ids: number[]): Promise<SharedWar
 // Returns how many were added.
 export async function importShared(db: Db, items: SharedWarranty[], saveDocument: (doc: SharedWarranty['documents'][number]) => Promise<string | null>, now = new Date().toISOString()): Promise<number> {
   let added = 0;
+  const proofs = new Map<string, string>();
   // One transaction: a file that fails half-way adds nothing (the caller deletes the documents it wrote).
   await db.withTransactionAsync(async () => {
     for (const item of items) {
@@ -559,20 +585,29 @@ export async function importShared(db: Db, items: SharedWarranty[], saveDocument
       // Only plain text and numbers from another person's file; anything else is left empty.
       const w = Object.fromEntries(SHARED_COLUMNS.map((c) => [c, typeof src[c] === 'string' || typeof src[c] === 'number' ? (src[c] as Param) : null]));
       if (typeof w.store_name !== 'string' || typeof w.purchase_date !== 'string' || typeof w.warranty_start_date !== 'string' || typeof w.warranty_months !== 'number') continue;
+      if (!w.store_name.trim() || !isValidYmd(w.purchase_date) || w.purchase_date > todayYmd() ||
+        !isValidYmd(w.warranty_start_date) || w.warranty_start_date < w.purchase_date ||
+        !Number.isInteger(w.warranty_months) || w.warranty_months < 1 || w.warranty_months > 120) continue;
+      if (typeof w.public_id !== 'string' || !/^[a-f0-9]{32}$/.test(w.public_id)) w.public_id = null;
       Object.assign(w, serialFields(w));
-      const dup = await db.getFirstAsync(
-        `SELECT 1 FROM warranties WHERE product_name IS ? AND store_name = ? AND purchase_date = ? AND coverage IS ? AND status != 'ignored' AND deleted_at IS NULL`,
-        [w.product_name, w.store_name, w.purchase_date, w.coverage],
-      );
+      // A stable source ID wins even after a local rename. Legacy files also compare serial and order.
+      const dup = w.public_id
+        ? await db.getFirstAsync('SELECT id FROM warranties WHERE public_id = ?', [w.public_id])
+        : await db.getFirstAsync(
+          `SELECT id FROM warranties WHERE product_name IS ? AND store_name = ? AND purchase_date = ? AND coverage IS ?
+            AND serial_number IS ? AND serial_numbers IS ? AND order_number IS ? AND status != 'ignored' AND deleted_at IS NULL`,
+          [w.product_name, w.store_name, w.purchase_date, w.coverage, w.serial_number, w.serial_numbers, w.order_number]);
       if (dup) continue;
+      const incomplete = item.needsInput || typeof w.product_name !== 'string' || !w.product_name.trim();
       const res = await db.runAsync(
         `INSERT INTO warranties (origin, ${SHARED_COLUMNS.join(', ')}, start_is_suggested, length_is_suggested, status, created_at, updated_at)
-         VALUES ('manual', ${SHARED_COLUMNS.map(() => '?').join(', ')}, 0, 0, 'complete', ?, ?)`,
-        [...SHARED_COLUMNS.map((c) => w[c]), now, now],
+         VALUES ('manual', ${SHARED_COLUMNS.map(() => '?').join(', ')}, 0, 0, ?, ?, ?)`,
+        [...SHARED_COLUMNS.map((c) => w[c]), incomplete ? 'needs_input' : 'complete', now, now],
       );
       for (const h of history ?? []) await addHistory(db, res.lastInsertRowId, String(h.date), String(h.note));
       for (const d of documents ?? []) {
-        const stored = await saveDocument(d);
+        const stored = (d.data && proofs.get(d.data)) || await saveDocument(d);
+        if (stored && d.data) proofs.set(d.data, stored);
         if (stored) await addAttachment(db, res.lastInsertRowId, String(d.filename), stored, DOC_LABELS.includes(d.label as DocLabel) ? (d.label as DocLabel) : 'other');
       }
       added++;
@@ -776,11 +811,11 @@ export async function hasAttachmentNamed(db: Db, warrantyId: number, filename: s
 }
 
 // Messages already synced for an account, with the (not ignored) warranties they belong to.
-export async function syncedMessages(db: Db, accountId: number): Promise<{ message_id: string; warranty_ids: number[] }[]> {
+export async function syncedMessages(db: Db, accountId: number, pendingOnly = false): Promise<{ message_id: string; warranty_ids: number[] }[]> {
   const rows = await db.getAllAsync<{ message_id: string; warranty_id: number | null }>(
     `SELECT s.message_id, CASE WHEN w.status != 'ignored' THEN s.warranty_id END AS warranty_id
-       FROM sources s LEFT JOIN warranties w ON w.id = s.warranty_id WHERE s.account_id = ?`,
-    [accountId],
+       FROM sources s LEFT JOIN warranties w ON w.id = s.warranty_id WHERE s.account_id = ? AND (? = 0 OR s.pending_docs=1)`,
+    [accountId, pendingOnly ? 1 : 0],
   );
   const byMessage = new Map<string, number[]>();
   for (const r of rows) {

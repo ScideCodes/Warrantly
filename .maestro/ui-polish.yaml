@@ -1,37 +1,13 @@
 appId: dev.warrantly.app
 ---
 # Disposable emulator only. run.sh supplies the PDF and an empty export folder.
-- launchApp:
-    clearState: true
-- extendedWaitUntil: { visible: "Your name", timeout: 90000 }
-- tapOn: "Your name"
-- inputText: "UI review"
-- hideKeyboard
-- tapOn: "Continue"
-- tapOn: "Later"
-- extendedWaitUntil: { visible: "Search warranties", timeout: 30000 }
-- tapOn: "Add a warranty"
-- tapOn: { id: "product_name" }
-- inputText: "Review kettle"
-- hideKeyboard # on CI's API 34 screen the open keyboard covers the store field
-- tapOn: { id: "store_name" }
-- inputText: "Example retailer"
-- hideKeyboard
-# The Add tab keeps the dock under the Save footer; on small screens the scan buttons scroll off the top.
-- scrollUntilVisible: { element: "Import a photo or PDF", direction: UP, centerElement: true }
-- tapOn: "Import a photo or PDF"
-- runFlow: { file: pick-file.yaml, env: { FILE: fixture-invoice.pdf } }
-- extendedWaitUntil: { visible: "Document attached. Add the purchase details.", timeout: 30000 }
-- takeScreenshot: polish-attached-form
-- tapOn: "Save warranty"
-- extendedWaitUntil: { visible: "Search warranties", timeout: 20000 }
-- extendedWaitUntil: { visible: "Review kettle", timeout: 20000 }
-- tapOn: "Review kettle"
-- extendedWaitUntil: { visible: "View: Review kettle.pdf", timeout: 20000 }
+- runFlow: seed-proof.yaml
+- tapOn: "Review kettle.*"
+- scrollUntilVisible: { element: "View: Review kettle.pdf", timeout: 20000 }
 - takeScreenshot: polish-documents
 - tapOn: "View: Review kettle.pdf"
 - extendedWaitUntil: { visible: "100%", timeout: 30000 }
-- extendedWaitUntil: { visible: "Page 1 of 1", timeout: 30000 }
+- extendedWaitUntil: { visible: { id: "pdf-canvas" }, timeout: 30000 }
 - takeScreenshot: polish-pdf-viewer
 
 # Backing out of the system picker leaves the viewer without a success/error message.
@@ -44,6 +20,7 @@ appId: dev.warrantly.app
 
 # Save from detail, then the viewer. run.sh checks both copies against the source bytes.
 - back
+- scrollUntilVisible: { element: "Save: Review kettle.pdf" }
 - tapOn: "Save: Review kettle.pdf"
 - runFlow: save-folder.yaml
 - extendedWaitUntil: { visible: "Saved to the folder you chose.", timeout: 20000 }

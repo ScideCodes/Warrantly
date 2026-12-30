@@ -16,6 +16,7 @@ import { shouldRelock, stampNow, type Stamp } from '@/lock/pin.ts';
 import { isLockEnabled, resetFailures, takeRelaunchPass } from '@/lock/store';
 import { getDb } from '@/db/client';
 import { updateWidget } from '@/widget';
+import { cleanTemporaryFiles } from '@/temporaryFiles';
 import { useReminderTaps } from '@/reminders';
 import { colors, useTheme } from '@/theme';
 import { Sora_400Regular, Sora_500Medium, Sora_600SemiBold, Sora_700Bold, useFonts } from '@expo-google-fonts/sora';
@@ -64,6 +65,9 @@ export default function RootLayout() {
   }, [version]);
   // Android can change the language while the app runs; follow it.
   useReminderTaps();
+  useEffect(() => {
+    try { cleanTemporaryFiles(); } catch (e) { console.warn('cache', e); }
+  }, []);
 
   // App lock (section 19): locked on every cold start; again after more than 3 minutes in the background.
   const [locked, setLocked] = useState(() => {

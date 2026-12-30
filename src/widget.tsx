@@ -6,6 +6,7 @@ import {
 import { daysLabel } from '@/components/WarrantyRow';
 import { getDb } from '@/db/client';
 import { listReturnPrompts, listWarranties, type Db, type Warranty } from '@/db/repo.ts';
+import { missingDetails } from '@/db/productTools';
 import { photoForWidget } from '@/documents';
 import i18n from '@/i18n';
 import { isLockEnabled } from '@/lock/store';
@@ -54,16 +55,16 @@ const icon = (d: string, color: Hex) =>
 export const widgetShowsNames = (): boolean => getWidgetNames() ?? !isLockEnabled();
 export const widgetConfig = (id: number): WidgetConfig => parseWidgetConfig(getWidgetConfigText(id));
 
-interface Data { rows: WidgetRow[]; photos: Map<number, string>; attention: number; active: number; chosen: boolean }
+interface Data { rows: (WidgetRow & { keyId?: string })[]; photos: Map<number, string>; attention: number; active: number; chosen: boolean }
 
 async function load(db: Db, cfg: WidgetConfig, max: number): Promise<Data> {
   const today = todayYmd();
-  const [complete, needsInput, returns] = await Promise.all([listWarranties(db, 'complete'), listWarranties(db, 'needs_input'), listReturnPrompts(db)]);
+  const [complete, needsInput, returns] = await Promise.all([listWarranties(db, 'complete'), missingDetails(db), listReturnPrompts(db)]);
   // "Chosen" in Settings: only the picked warranties, still soonest first.
   const chosen = cfg.content === 'expiring' && getWidgetTrack() === 'chosen';
   const picks = new Set(getWidgetPicks());
   const pool = chosen ? complete.filter((w) => picks.has(w.id)) : complete;
-  const rows = widgetRows(pool, cfg, namesShown(cfg, widgetShowsNames()), today, max);
+  const rows = widgetRows(pool, cfg, namesShown(cfg, widgetShowsNames()), today, max).map(row => ({ ...row, keyId: pool.find(w => w.id === row.id)?.public_id }));
   const photos = new Map<number, string>();
   for (const r of rows) {
     if (!r.photo) continue;
@@ -116,7 +117,7 @@ function Body({ data, cfg, layout, c }: { data: Data; cfg: WidgetConfig; layout:
         <TextWidget text={t(returns ? 'widget.emptyReturns' : data.chosen ? 'widget.emptyChosen' : 'widget.empty')} style={{ fontSize: 15, fontWeight: '600', color: c.ink }} maxLines={2} truncate="END" />
       ) : layout.hero || (data.rows.length === 1 && layout.rows >= 2) ? (
         // One item with room to spare: the name over a big day count, like an iOS small widget.
-        <FlexWidget clickAction="OPEN_URI" clickActionData={{ uri: `warrantly://warranty/${first.id}` }} accessibilityLabel={spoken(first)}
+        <FlexWidget clickAction="OPEN_URI" clickActionData={{ uri: `warrantly://warranty/key-${first.keyId}` }} accessibilityLabel={spoken(first)}
           style={{ flexDirection: 'column', width: 'match_parent' }}>
           <TextWidget text={rowLabel(first)} style={{ fontSize: 15, fontWeight: '600', color: c.ink }} maxLines={1} truncate="END" />
           <TextWidget text={days(first)} style={{ fontSize: 30, fontWeight: '700', color: c[urgency(first.days)].fg, marginTop: 4 }} maxLines={1} truncate="END" />
@@ -129,7 +130,7 @@ function Body({ data, cfg, layout, c }: { data: Data; cfg: WidgetConfig; layout:
             const pill = c[urgency(r.days)];
             const photo = data.photos.get(r.id);
             return (
-              <FlexWidget key={r.id} clickAction="OPEN_URI" clickActionData={{ uri: `warrantly://warranty/${r.id}` }} accessibilityLabel={spoken(r)}
+              <FlexWidget key={r.id} clickAction="OPEN_URI" clickActionData={{ uri: `warrantly://warranty/key-${r.keyId}` }} accessibilityLabel={spoken(r)}
                 style={{ flexDirection: 'row', alignItems: 'center', width: 'match_parent', paddingVertical: 6, borderTopWidth: i > 0 ? 1 : 0, borderColor: c.line }}>
                 {photo ? <ImageWidget image={photo as `data:image${string}`} imageWidth={22} imageHeight={22} radius={6} style={{ marginRight: 8 }} /> : null}
                 <FlexWidget style={{ flex: 1, marginRight: 8 }}>

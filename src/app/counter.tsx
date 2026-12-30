@@ -2,7 +2,7 @@ import { Text, View } from '@/components/themeMotion';
 import { Barcode, TearLine } from '@/components/Ticket';
 import { useEffect, useState } from 'react';
 import { StyleSheet } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import * as Brightness from 'expo-brightness';
 import { Page } from '@/components/Page';
@@ -26,6 +26,8 @@ export default function Counter() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [w, setW] = useState<Warranty | null>(null);
   const [receipt, setReceipt] = useState<Attachment | null>(null);
+  const [choices, setChoices] = useState<Attachment[]>([]);
+  const [serial, setSerial] = useState(0);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -41,7 +43,9 @@ export default function Counter() {
       const [found, docs] = await Promise.all([getWarranty(db, n), listAttachments(db, n)]);
       if (!active) return;
       setW(found);
-      setReceipt(pickReceipt(docs.filter((d) => documentExists(d.local_path))) ?? null);
+      const available = docs.filter(d => documentExists(d.local_path));
+      setChoices(available);
+      setReceipt(pickReceipt(available) ?? null); setSerial(0);
     })().catch(() => { if (active) setFailed(true); });
     return () => { active = false; };
   }, [id]);
@@ -62,9 +66,11 @@ export default function Counter() {
   return (
     <Page title={t('counter.title')} compact back={false} trailing={close}
       footer={receipt
-        ? <Button title={t('counter.showReceipt')} icon="document-text-outline" onPress={() => { if (!openViewer({ ...receipt, warranty_id: w.id }, product)) showAlert(t('detail.documentMissing')); }} />
-        : <Text style={styles.note}>{t('counter.noReceipt')}</Text>}
+        ? <Button title={receipt.label === 'receipt' ? t('counter.showReceipt') : t(`docLabel.${receipt.label}`) + ' · ' + receipt.filename} icon="document-text-outline" onPress={() => { if (!openViewer({ ...receipt, warranty_id: w.id }, product)) showAlert(t('detail.documentMissing')); }} />
+        : <Button title={t('upgrade.addReceipt')} onPress={() => router.replace({ pathname: '/warranty/[id]', params: { id: String(w.id), attach: '1' } })} />}
     >
+      {choices.length > 1 && choices.map(d => <Button key={d.id} kind={receipt?.id === d.id ? undefined : 'secondary'} title={t(`docLabel.${d.label}`) + ' · ' + d.filename} onPress={() => setReceipt(d)} />)}
+      {serials.length > 1 && serials.map((s,i) => <Button key={i} kind={i === serial ? undefined : 'secondary'} title={(s.label || t('serials.number', { n: i + 1 })) + ' · ' + s.value} onPress={() => setSerial(i)} />)}
       <View style={styles.ticket}>
         <View style={styles.head}>
           <View style={styles.fact}>
@@ -82,8 +88,8 @@ export default function Counter() {
         </View>
         <TearLine />
         <View style={styles.stub}>
-          {serials.length > 0 && <Barcode value={serials[0].value} color="#15161b" />}
-          {serials.map((s, i) => <Text key={s.value + i} style={styles.serial} selectable accessibilityLabel={`${s.label || t('detail.serial')}: ${s.value}`}>{s.value}</Text>)}
+          {serials.length > 0 && <Barcode value={serials[serial]?.value ?? serials[0].value} color="#15161b" />}
+          {!!serials[serial] && <Text style={styles.serial} selectable>{[serials[serial].label, serials[serial].value].filter(Boolean).join(' · ')}</Text>}
           <Text style={[styles.status, days < 0 && styles.over]}>{(days < 0 ? t('counter.expired') : t('counter.inWarranty', { left: daysLabel(t, days) })).toUpperCase()}</Text>
         </View>
       </View>

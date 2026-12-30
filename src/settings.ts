@@ -29,7 +29,17 @@ export const setThemeSetting = (theme: string): void => Storage.setItemSync('the
 
 // Reminder time of day (hour) and which reminders (groups from warranty.ts), section 16.
 // Minutes after midnight (9:00 = 540). Older installs saved only the hour.
-export const getReminderTime = (): number => 30; // Fixed local 00:30, including installs with an old saved time.
+export const getReminderTime = (): number => {
+  const saved = Storage.getItemSync('reminder_time');
+  if (saved === null) {
+    const hour = Number(Storage.getItemSync('reminder_hour') ?? 9);
+    return Number.isInteger(hour) && hour >= 0 && hour <= 23 ? hour * 60 : 540;
+  }
+  const minutes = Number(saved.replace(/^m:/, ''));
+  if (!Number.isInteger(minutes) || minutes < 0 || minutes > 1439) return 540;
+  return minutes;
+};
+export const setReminderTime = (value: number) => Storage.setItemSync('reminder_time', 'm:' + value);
 export const getReminderGroups = (): ReminderGroup[] => JSON.parse(Storage.getItemSync('reminder_groups') ?? 'null') ?? ALL_GROUPS;
 export const setReminderGroups = (groups: ReminderGroup[]): void => Storage.setItemSync('reminder_groups', JSON.stringify(groups));
 
@@ -59,7 +69,7 @@ export function getWidgetPicks(): number[] {
 export const setWidgetPicks = (ids: number[]): void => Storage.setItemSync('widget_picks', JSON.stringify(ids));
 
 // Backup settings (section 17). The backup password's key lives in SecureStore, not here.
-type SettingKey = 'backup_enabled' | 'backup_interval' | 'last_backup_at' | 'last_backup_error' | 'last_backup_error_at' | 'backup_account' | 'gmail_import_enabled';
+type SettingKey = 'verified_count' | 'backup_enabled' | 'backup_interval' | 'last_backup_at' | 'last_backup_error' | 'last_backup_error_at' | 'backup_account' | 'gmail_import_enabled';
 export const getSetting = (key: SettingKey): string | null => Storage.getItemSync(key);
 export const setSetting = (key: SettingKey, value: string): void => Storage.setItemSync(key, value);
 export const CURRENCIES = ['HUF', 'EUR', 'USD', 'GBP', 'CHF', 'PLN', 'CZK', 'RON'] as const;
@@ -71,10 +81,13 @@ export const setDefaultCurrency = (code: string): void => Storage.setItemSync('d
 // Everything the user chose that a backup carries to a new phone. Not here: per-phone state (lock, calendar
 // link, backup account and status, review and update prompts).
 const BACKED_UP = ['username', 'theme', 'language', 'default_currency', 'reminder_time', 'reminder_groups', 'return_reminders', 'reminders_enabled',
-  'density', 'list_sort', 'backup_interval', 'widget_track', 'widget_picks', 'widget_names', 'recent'];
+  'density', 'list_sort', 'backup_interval', 'widget_track', 'widget_picks', 'widget_names'];
 export const settingsSnapshot = (): Record<string, string | null> => Object.fromEntries(BACKED_UP.map((k) => [k, Storage.getItemSync(k)]));
 export function applySnapshot(s: Record<string, string | null>): void {
-  for (const [k, v] of Object.entries(s)) if (BACKED_UP.includes(k) && typeof v === 'string' && v.length <= 4000) Storage.setItemSync(k, v);
+  for (const [k, v] of Object.entries(s)) if (BACKED_UP.includes(k)) {
+    if (v === null) Storage.removeItemSync(k);
+    else if (typeof v === 'string' && v.length <= 4000) Storage.setItemSync(k, v);
+  }
 }
 
 // List density (shortlist): compact rows use less padding and one meta line; text size is never reduced.

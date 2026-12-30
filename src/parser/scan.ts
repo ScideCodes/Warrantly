@@ -41,9 +41,11 @@ function normalizePrice(numStr: string, currencyCode: string): number | null {
   let clean = numStr.replace(/\s+/g, '');
   if (!clean) return null;
   if (currencyCode === 'HUF') {
-    clean = clean.replace(/[.,-]/g, '');
-    const val = parseInt(clean, 10);
-    return isNaN(val) ? null : val;
+    clean = clean.replace(/,-$/, '');
+    const decimal = clean.match(/[.,](\d{2})$/);
+    const units = (decimal ? clean.slice(0, -3) : clean).replace(/[.,]/g, '');
+    const value = Number(units) + Number(decimal?.[1] ?? 0) / 100;
+    return Number.isFinite(value) ? Math.round(value) : null;
   }
   if (clean.includes('.') && clean.includes(',')) {
     if (clean.lastIndexOf(',') > clean.lastIndexOf('.')) {
@@ -61,13 +63,13 @@ function normalizePrice(numStr: string, currencyCode: string): number | null {
 
 // An amount with its currency on either side ("€89.99", "19 990 Ft"). Thousands take one separator, so two
 // spaces (two columns) end a number.
-const NUM = String.raw`(?:\d{1,3}(?:[ \u00a0.,]\d{3})+|\d{1,12})(?:[.,]\d{2})?(?:,-)?`;
+const NUM = String.raw`(?:\d{1,3}(?:[ \u00a0\u202f.,]\d{3})+|\d{1,12})(?:[.,]\d{2})?(?:,-)?`;
 const CUR = 'ft|huf|eur|usd|gbp|chf|pln|czk|ron|lei|zł|kč|€|\\$|£';
 const MONEY = new RegExp(String.raw`(?<![\p{L}\d])(?:(${CUR})\s?(${NUM})|(?<![.,])(${NUM})\s?(${CUR})(?![\p{L}\d]))`, 'giu');
 
 type Money = { price: number; currency: string; at: number };
 
-function amounts(line: string): Money[] {
+export function amounts(line: string): Money[] {
   return [...line.matchAll(MONEY)].flatMap((m) => {
     const currency = CURRENCY_MAP[(m[1] ?? m[4]).toLowerCase()];
     const price = normalizePrice(m[2] ?? m[3], currency);
@@ -110,15 +112,17 @@ const NOT_A_PRODUCT = /osszesen|vegosszeg|fizetendo|total|netto|brutto|\bafa\b|\
 
 // A till receipt names a product as "NAME  price", with no quantity or warranty to recognise it by.
 // The most expensive such row is the one worth a warranty.
-function findPricedProduct(lines: string[]): string | null {
-  const priced = lines.flatMap((line) => {
-    if (NOT_A_PRODUCT.test(plain(line))) return [];
+export function pricedLines(lines: string[]) {
+  return lines.flatMap((line) => {
+    if (NOT_A_PRODUCT.test(plain(line)) || /^(szatyor|bag|carrier bag|zacsko)\b/i.test(plain(line))) return [];
     const found = amounts(line);
     if (!found.length) return [];
     const name = line.slice(0, found[0].at).replace(/\s+[1-9](?:\s*(?:db|pcs|[x×]))?\s*$/i, '').replace(/[\s:|-]+$/, '').trim();
-    return /\p{L}{3}/u.test(name) ? [{ name: name.replace(/\s+/g, ' '), price: Math.max(...found.map((f) => f.price)) }] : [];
+    return /\p{L}{3}/u.test(name) ? [{ name: name.replace(/\s+/g, ' '), price: Math.max(...found.map((f) => f.price)), currency: found.at(-1)!.currency, ambiguous: new Set(found.map(f => f.currency)).size > 1 }] : [];
   });
-  return priced.sort((a, b) => b.price - a.price)[0]?.name ?? null;
+}
+function findPricedProduct(lines: string[]): string | null {
+  return pricedLines(lines).sort((a, b) => b.price - a.price)[0]?.name ?? null;
 }
 
 function findScanOrderNumber(text: string): string | null {
@@ -128,7 +132,7 @@ function findScanOrderNumber(text: string): string | null {
   return match?.[1] ?? null;
 }
 
-function findScanWarrantyMonths(text: string): number | null {
+export function findScanWarrantyMonths(text: string): number | null {
   const standard = findWarrantyMonths(text);
   if (standard) return standard;
   const m1 = text.match(/(\d{1,2})\s*(?:hó|hónap|honap|months?)\s*(?:jótállás|jotallas|garancia|gar\b|warranty)/i);

@@ -3,7 +3,7 @@
     "name": "Warrantly",
     "slug": "warrantly",
     "scheme": "warrantly",
-    "version": "1.3.0",
+    "version": "1.4.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -12,6 +12,7 @@
       "bundleIdentifier": "dev.warrantly.app"
     },
     "android": {
+      "versionCode": 10400,
       "package": "dev.warrantly.app",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
@@ -113,7 +114,7 @@
     "updates": {
       "url": "https://u.expo.dev/9e085868-1858-4d15-bfab-c596c6a222ab",
       "requestHeaders": {
-        "expo-channel-name": "preview"
+        "expo-channel-name": "production"
       }
     },
     "extra": {

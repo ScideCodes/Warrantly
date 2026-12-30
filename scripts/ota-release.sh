@@ -1,51 +1,49 @@
 #!/usr/bin/env bash
-# Publishes an over-the-air update to the preview channel, then a matching GitHub pre-release.
-#   scripts/ota-release.sh "what changed" [path/to/app.apk]
-# Stable APK releases are published separately (see docs/releasing.md).
-# DRAFT=1 creates the release as a draft instead of publishing it.
+# Stage a JS update or promote the reviewed staging group for the same commit.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-
-msg=${1:?usage: scripts/ota-release.sh "what changed" [app.apk]}
+dry=${DRAFT:-0}
+if [[ ${1:-} == --dry-run ]]; then dry=1; shift; fi
+msg=${1:?usage: scripts/ota-release.sh [--dry-run] "what changed" [apk]}
 apk=${2:-}
-
-if ! git diff --quiet HEAD -- src modules assets plugins patches app.json package.json; then
-  echo "Commit your app changes first: the update must match a commit." >&2; exit 1
+source_group=${PROMOTE_GROUP:-}
+channel=staging
+if [[ -n "$source_group" ]]; then
+  [[ "$source_group" =~ ^[a-fA-F0-9-]{36}$ ]] || { echo "Invalid update group" >&2; exit 1; }
+  channel=production
 fi
-sha=$(git rev-parse HEAD)
-git fetch -q origin
-if [ -z "$(git branch -r --contains "$sha")" ]; then
-  echo "Push $sha first: the release tag points at it." >&2; exit 1
-fi
-
 version=$(node -p "require('./app.json').expo.version")
-out=$(npx eas-cli@latest update --channel preview --environment preview --platform android \
-  --non-interactive --json --message "$msg")
-group=$(printf '%s' "$out" | node -e "process.stdout.write(JSON.parse(require('fs').readFileSync(0,'utf8'))[0].group)")
-
-max=$(git ls-remote --tags origin "refs/tags/v${version}-ota.*" | sed -n "s/.*refs\/tags\/v${version}-ota\.\([0-9]*\)$/\1/p" | sort -n | tail -1 || true)
-n=$(( ${max:-0} + 1 ))
-tag="v${version}-ota.${n}"
-notes=$(mktemp)
-cat > "$notes" <<NOTES
-$msg
-
-- App version: $version (runtime $version)
-- Commit: ${sha:0:7}
-- Over-the-air update group: \`$group\`
-
-Compatible builds with runtime $version fetch this update on launch. If your installed app
-uses an older runtime, install the APK from the stable \`v${version}\` release first.
-NOTES
-
-if [ -n "$apk" ]; then
-  args=(--target "$sha" --title "Warrantly $version update $n" --notes-file "$notes" --prerelease --latest=false "$apk#Warrantly-$version.apk")
-  [ "${DRAFT:-}" = 1 ] && args+=(--draft)
-  gh release create "$tag" "${args[@]}"
-  echo "Published update $group and release $tag with APK"
-else
-  git tag "$tag" "$sha"
-  git push origin "$tag"
-  echo "Published OTA update $group and tagged $tag"
+sha=$(git rev-parse HEAD)
+if [[ "$dry" == 1 ]]; then
+  printf 'Dry run. %s %s at %s. %s\n' "$channel" "$version" "$sha" "$msg"
+  exit 0
 fi
-rm -f "$notes"
+[[ "$dry" == 0 && ${EXPO_PUBLIC_GMAIL_IMPORT:-0} != 1 ]]
+[[ -z "$apk" || -f "$apk" ]]
+if [[ -n "$(git status --porcelain --untracked-files=normal)" ]]; then
+  echo "Commit changes before publishing." >&2; exit 1
+fi
+git fetch -q origin
+[[ -n "$(git branch -r --contains "$sha" --list 'origin/*')" ]]
+npm test
+npm run test:recovery
+npm run lint
+npm run typecheck
+if [[ "$channel" == production ]]; then
+  bash scripts/check-device.sh "$sha"
+  # The staging record binds the tested group to the commit and runtime.
+  stage="ota/staging/$version/$source_group"
+  [[ "$(git ls-remote origin "refs/tags/$stage" | cut -f1)" == "$sha" ]]
+  out=$(npx eas-cli@latest update:republish --group "$source_group" --destination-channel production \
+    --platform android --non-interactive --json --message "$msg")
+else
+  out=$(npx eas-cli@latest update --channel staging --environment production --platform android \
+    --non-interactive --json --message "$msg")
+fi
+group=$(printf '%s' "$out" | node -e "const v=JSON.parse(require('fs').readFileSync(0,'utf8'));process.stdout.write((v[0]??v).group)")
+[[ "$group" =~ ^[a-fA-F0-9-]{36}$ ]]
+tag="ota/$channel/$version/$group"
+args=(--target "$sha" --title "Warrantly $version ($channel)" --prerelease --latest=false)
+if [[ -n "$apk" ]]; then args+=("$apk#Warrantly-$version.apk"); fi
+printf '%s\n\nRuntime %s\nCommit %s\nUpdate group %s\n' "$msg" "$version" "$sha" "$group" |
+  gh release create "$tag" "${args[@]}" --notes-file -

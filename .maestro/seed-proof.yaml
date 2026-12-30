@@ -1,0 +1,12 @@
+appId: dev.warrantly.app
+---
+- runFlow: fresh.yaml
+- runFlow: { file: create-ticket.yaml, env: { PRODUCT: "Review kettle", STORE: "Example retailer" } }
+- scrollUntilVisible: { element: { id: "attach-import" }, direction: UP, centerElement: true }
+- tapOn: { id: "attach-import" }
+- runFlow: { file: pick-file.yaml, env: { FILE: fixture-invoice.pdf } }
+- extendedWaitUntil: { visible: { id: "proof-attached" }, timeout: 60000 }
+- takeScreenshot: polish-attached-form
+- tapOn: { id: "save-ticket" }
+- extendedWaitUntil: { visible: { id: "ticket-search" }, timeout: 20000 }
+- scrollUntilVisible: { element: "Review kettle.*", timeout: 20000 }

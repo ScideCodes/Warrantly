@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import * as Notifications from 'expo-notifications';
 import { AndroidImportance, AndroidNotificationVisibility } from 'expo-notifications';
 import { router, usePathname, type Href } from 'expo-router';
@@ -33,6 +33,25 @@ async function ensureChannels() {
 // then both schedule, so every reminder would arrive twice), and an unchanged plan is left alone.
 let queue: Promise<unknown> = Promise.resolve();
 let scheduled = '';
+type Status = number | 'denied' | null;
+let status: Status = null;
+const watchers = new Set<() => void>();
+function publish(value: Status) {
+  status = value;
+  watchers.forEach(fn => fn());
+}
+const subscribe = (fn: () => void) => { watchers.add(fn); return () => { watchers.delete(fn); }; };
+export const useReminderStatus = () => useSyncExternalStore(subscribe, () => status, () => null);
+export function cancelReminders() {
+  const run = queue.then(async () => {
+    scheduled = '';
+    publish(null);
+    await Notifications.cancelAllScheduledNotificationsAsync();
+    await Notifications.dismissAllNotificationsAsync();
+  });
+  queue = run.catch(() => {});
+  return run;
+}
 // Resolves 'denied' when there were reminders to schedule but notifications are not allowed.
 export function rescheduleReminders(db: Db): Promise<void | 'denied'> {
   const run = queue.then(() => reschedule(db));
@@ -45,39 +64,68 @@ async function reschedule(db: Db): Promise<void | 'denied'> {
   const byId = new Map(warranties.map((w) => [w.id, w]));
   const now = new Date();
   const returns = getRemindersEnabled() && getReturnRemindersEnabled(); // its row is hidden while reminders are off
-  const items = warranties.map((w) => ({ ...w, return_by: returns ? returnDeadline(w) : null }));
+  const dates = warranties.map(w => ({ ...w, return_by: returnDeadline(w) }));
+  const items = returns ? dates : dates.map(w => ({ ...w, return_by: null }));
   // The phone calendar copy follows the same dates; a calendar error never blocks the reminders.
-  void syncCalendar(items, todayYmd(now)).catch((e) => console.warn('calendar', e));
+  void syncCalendar(dates, todayYmd(now)).catch((e) => console.warn('calendar', e));
   const time = getReminderTime();
   // Custom dates (shortlist 12) are the user's own: sent even when the automatic ones are switched off.
   const custom = await plannedCustomReminders(db);
-  const notes = new Map(custom.map((c) => [`${c.warranty_id}:${c.date}`, c.note]));
+  const notes = new Map<string, string>();
+  for (const c of custom) {
+    const key = `${c.warranty_id}:${c.date}`;
+    notes.set(key, [notes.get(key), c.note].filter(Boolean).join(' · '));
+  }
   const groups = getRemindersEnabled() ? reminderDays(getReminderGroups()) : [];
-  const jobs = reminderPlan(items, todayYmd(now), 60, groups, custom.map((c) => ({ warrantyId: c.warranty_id, date: c.date })))
-    .map((r) => {
-      const [y, m, d] = r.date.split('-').map(Number);
-      const w = byId.get(r.warrantyId)!;
-      return {
-        content: r.kind === 'return' ? returnContent(w) : r.kind === 'custom' ? customContent(w, notes.get(`${r.warrantyId}:${r.date}`) ?? null) : content(w, r.daysLeft),
-        date: new Date(y, m - 1, d, Math.floor(time / 60), time % 60),
-        channelId: r.kind === 'expiry' && r.daysLeft === 0 ? 'expiry' : 'reminders',
-      };
-    })
-    .filter((j) => j.date > now); // today's reminder after its hour has already been shown
+  const first = new Date(now);
+  if (now.getHours() * 60 + now.getMinutes() >= time) first.setDate(first.getDate() + 1);
+  const plan = reminderPlan(items, todayYmd(first), Number.MAX_SAFE_INTEGER, groups, custom.map(c => ({ warrantyId: c.warranty_id, date: c.date })));
+  const entries = plan.map(r => {
+    const [y, m, d] = r.date.split('-').map(Number);
+    const w = byId.get(r.warrantyId)!;
+    const note = notes.get(`${w.id}:${r.date}`);
+    const message = r.kind === 'return' ? returnContent(w) : r.kind === 'custom' ? customContent(w, note ?? null) : content(w, r.daysLeft);
+    if (note && r.kind !== 'custom' && !isLockEnabled()) message.body = [message.body, note].join(' · ');
+    const expiry = r.kind === 'expiry' && r.daysLeft === 0;
+    return { content: message, date: new Date(y, m - 1, d, Math.floor(time / 60), time % 60),
+      channelId: expiry ? 'expiry' : 'reminders', priority: expiry || r.kind !== 'expiry' || note !== undefined ? 0 : r.daysLeft <= 2 ? 1 : 2 };
+  });
+  // Group crowded days before applying the device budget. A single custom note stays intact.
+  const days = new Map<number, typeof entries>();
+  entries.forEach((job,i) => {
+    const key = entries.length > 60 ? job.date.getTime() : i;
+    const day = days.get(key) ?? [];
+    day.push(job);
+    days.set(key, day);
+  });
+  const jobs = Array.from(days.values(), day => {
+    if (day.length === 1) return day[0];
+    const urgent = day.find(j => j.channelId === 'expiry') ?? day[0];
+    return { ...urgent, priority: Math.min(...day.map(j => j.priority)),
+      content: { title: i18n.t('upgrade.digest', { count: day.length }), data: { url: '/' },
+        body: isLockEnabled() ? i18n.t('reminder.custom') : day.map(j => [j.content.title, j.content.body].join(' — ')).join('\n').slice(0, 1000) } };
+  }).sort((a,b) => a.priority - b.priority || +a.date - +b.date).slice(0,60).sort((a,b) => +a.date - +b.date);
   const key = JSON.stringify(jobs);
-  if (key === scheduled) return;
+  if (key === scheduled && (!jobs.length || (await Notifications.getPermissionsAsync()).granted)) return;
 
   scheduled = '';
-  await Notifications.cancelAllScheduledNotificationsAsync();
   if (jobs.length) {
     await ensureChannels(); // Android 13 only shows the permission prompt once a channel exists
     const { granted } = await Notifications.requestPermissionsAsync();
-    if (!granted) return 'denied';
+    if (!granted) {
+      publish('denied');
+      await Notifications.cancelAllScheduledNotificationsAsync();
+      return 'denied';
+    }
+  }
+  await Notifications.cancelAllScheduledNotificationsAsync();
+  if (jobs.length) {
     for (const { content, date, channelId } of jobs) {
       await Notifications.scheduleNotificationAsync({ content, trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date, channelId } });
     }
   }
   scheduled = key;
+  publish(jobs[0]?.date.getTime() ?? null);
 }
 
 // With the app lock on, a notification names no product (it shows over other apps and in the shade).
@@ -85,7 +133,7 @@ function content(w: Warranty, daysLeft: number): Notifications.NotificationConte
   return {
     title: isLockEnabled() ? i18n.t('reminder.privateTitle') : w.product_name ? (w.origin === 'manual' || w.origin === 'scan' || w.status === 'complete' ? w.product_name : shortName(w.product_name)) : w.store_name,
     body: daysLeft === 0 ? i18n.t('reminder.today') : i18n.t('reminder.daysLeft', { count: daysLeft }),
-    data: { url: `/warranty/${w.id}` },
+    data: { url: `/warranty/key-${w.public_id}` },
   };
 }
 

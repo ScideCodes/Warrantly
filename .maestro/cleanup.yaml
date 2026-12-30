@@ -1,11 +1,17 @@
-# #12: delete all my data; the app starts like a new install.
 appId: dev.warrantly.app
 ---
-- extendedWaitUntil: { visible: "Search warranties", timeout: 60000 }
-- tapOn: "Settings"
-- scrollUntilVisible: { element: "Delete all my data" }
-- waitForAnimationToEnd
-- tapOn: "Delete all my data"
+- runFlow: seed-proof.yaml
+- tapOn: { id: "tab-settings" }
+- scrollUntilVisible: { element: { id: "wipe-device" }, centerElement: true }
+- tapOn: { id: "wipe-device" }
 - tapOn: "Delete from this phone"
-- extendedWaitUntil: { visible: "Your name", timeout: 90000 }
+- extendedWaitUntil: { visible: "Data removed", timeout: 30000 }
+- tapOn: "OK"
+- extendedWaitUntil: { visible: { id: "welcome-manual" }, timeout: 90000 }
+- scrollUntilVisible: { element: { id: "welcome-continue" } }
+- tapOn: { id: "welcome-continue" }
+- tapOn: { id: "welcome-later" }
+- extendedWaitUntil: { visible: { id: "ticket-search" }, timeout: 30000 }
+- assertNotVisible: "Review kettle.*"
+- assertVisible: "No warranties yet"
 - takeScreenshot: 26-after-delete

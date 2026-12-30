@@ -23,7 +23,7 @@ import {
   collectionMembers, dismissedPairs, listAllDocuments, listCollections, listInbox, setArchived, setCategory, setMembership, restoreCategories,
   warrantiesWithText, type Collection, type DocumentRow,
 } from '@/db/features.ts';
-import { missingDetails } from '@/db/productTools';
+import { missingFrom } from '@/db/productTools';
 import { duplicatePairs } from '@/duplicates';
 import { exportDocuments } from '@/documents';
 import { openViewer } from '@/docOpen';
@@ -81,6 +81,7 @@ export default function Home() {
   const [backupFailed, setBackupFailed] = useState(false);
   const [collections, setCollections] = useState<Collection[]>([]);
   const [members, setMembers] = useState<Map<number, Set<number>>>(new Map());
+  const [searchDocs, setSearchDocs] = useState<{ q: string; list: DocumentRow[] } | null>(null);
   const [documents, setDocuments] = useState<DocumentRow[]>([]);
   const [textHits, setTextHits] = useState<{ q: string; hits: Set<number> }>({ q: '', hits: new Set() });
   const [recentOpen, setRecentOpen] = useState(false);
@@ -111,16 +112,16 @@ export default function Home() {
       await finishPendingDeletes().catch((e) => console.warn('undo', e)); // a delete whose undo window ended while closed
     }
     const version = ++loadVersion.current;
-    const [nextAccounts, nextWarranties, needsInput, returns, nextArchived, nextInbox, nextCollections, nextMembers, dismissed, docs, missingItems] = await Promise.all([
+    const [nextAccounts, nextWarranties, needsInput, returns, nextArchived, nextInbox, nextCollections, nextMembers, dismissed, docs] = await Promise.all([
       listAccounts(db), listWarranties(db, 'complete'), listWarranties(db, 'needs_input'), listReturnPrompts(db), listArchived(db), listInbox(db),
-      listCollections(db), collectionMembers(db), dismissedPairs(db), listAllDocuments(db), missingDetails(db),
+      listCollections(db), collectionMembers(db), dismissedPairs(db), listAllDocuments(db, false),
     ]);
     if (version !== loadVersion.current) return;
     setLoadFailed(false);
     setAccounts(nextAccounts);
     setWarranties(nextWarranties);
     setArchivedList(nextArchived);
-    setAttention(missingItems.length + returns.length);
+    setAttention(missingFrom(nextWarranties, needsInput, docs).length + returns.length);
     setInbox(nextInbox.length);
     setCollections(nextCollections);
     setMembers(nextMembers);
@@ -169,9 +170,9 @@ export default function Home() {
   );
   useEffect(() => onUndone(tryLoad), [tryLoad]); // an undo from the detail page lands after home already reloaded
   useEffect(() => {
-    if (name && isGmailImportEnabled()) void Promise.resolve().then(runSync);
-    if (name && shouldShowWhatsNew()) router.push('/whats-new');
-    else if (name) void getDb().then((db) => listWarranties(db, 'complete')).then((l) => whenUnlocked().then(() => maybeAskReview(l.length))).catch(() => {});
+    if (name !== null && isGmailImportEnabled()) void Promise.resolve().then(runSync);
+    if (name !== null && shouldShowWhatsNew()) router.push('/whats-new');
+    else if (name !== null) void getDb().then((db) => listWarranties(db, 'complete')).then((l) => whenUnlocked().then(() => maybeAskReview(l.length))).catch(() => {});
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Links from the widget: a quick filter, or straight into search.
@@ -186,6 +187,7 @@ export default function Home() {
     const words = plain(searchQuery).split(/\s+/).filter((w) => w.length >= 3);
     if (!words.length) return;
     let live = true;
+    void getDb().then(db => listAllDocuments(db)).then(list => { if (live) setSearchDocs({ q: searchQuery, list }); }).catch(() => {});
     void getDb().then((db) => warrantiesWithText(db, words)).then((hits) => { if (live) setTextHits({ q: searchQuery, hits }); }).catch(() => {});
     return () => { live = false; };
   }, [searchQuery, documents]);
@@ -226,10 +228,13 @@ export default function Home() {
       }
     }
     const isBundleLead = (item: Warranty): boolean => {
-      if (!item.bundle_id) return true;
+      if (!item.bundle_id || listFilter.kind !== 'all' || listQuick || searchQuery.trim()) return true;
       const group = bundleMap.get(item.bundle_id);
       if (!group || group.length <= 1) return true;
-      const leadId = getBundleLead(item.bundle_id, group);
+      const activeMembers = group.filter(w => w.end_date >= today);
+      const firstDate = activeMembers.reduce((date,w) => w.end_date < date ? w.end_date : date, '9999-12-31');
+      const preferred = group.find(w => w.id === getBundleLead(item.bundle_id!, group));
+      const leadId = preferred?.end_date === firstDate || !activeMembers.length ? preferred?.id : activeMembers.find(w => w.end_date === firstDate)?.id;
       return item.id === leadId;
     };
     const leadBase = base.filter(isBundleLead);
@@ -262,7 +267,7 @@ export default function Home() {
       expired: pick(filterWarranties(leadBase, { ...common, tab: 'expired' }, today)),
       archived: [] as Warranty[],
     };
-  }, [warranties, archived, listFilter, listQuick, listSortKey, matches, members, today]);
+  }, [warranties, archived, listFilter, listQuick, listSortKey, matches, members, today, searchQuery]);
   const hiddenOpen = showHidden || searchQuery.trim() !== '';
   const expiredOpen = showExpired || searchQuery.trim() !== ''; // search includes expired items; "no documents" counts covered ones, so expired stay folded
   const sections = useMemo(() => [
@@ -274,30 +279,18 @@ export default function Home() {
     { key: 'archived' as const, data: visible.archived },
   ].filter((s) => s.data.length > 0), [visible, hiddenOpen, expiredOpen]);
   const shownIds = useMemo(() => sections.flatMap((s) => s.data.map((w) => w.id)), [sections]);
-  const counts = useMemo(() => {
-    const bundleMap = new Map<number, Warranty[]>();
-    for (const item of warranties) {
-      if (item.bundle_id) {
-        const arr = bundleMap.get(item.bundle_id) ?? [];
-        arr.push(item);
-        bundleMap.set(item.bundle_id, arr);
-      }
-    }
-    const leadWarranties = warranties.filter((item) => {
-      if (!item.bundle_id) return true;
-      const group = bundleMap.get(item.bundle_id);
-      if (!group || group.length <= 1) return true;
-      const leadId = getBundleLead(item.bundle_id, group);
-      return item.id === leadId;
-    });
-    return summary(leadWarranties, today);
-  }, [warranties, today]);
-  const total = useMemo(() => Object.entries(totalValue([...visible.pinned, ...visible.soon, ...visible.covered, ...visible.hidden])).map(([cur, sum]) => formatMoney(sum, cur, i18n.language)).join(' + '), [visible, i18n.language]);
+  const counts = useMemo(() => summary(warranties, today), [warranties, today]);
+  const bundleSizes = useMemo(() => {
+    const sizes = new Map<number, number>();
+    for (const w of warranties) if (w.bundle_id) sizes.set(w.bundle_id, (sizes.get(w.bundle_id) ?? 0) + 1);
+    return sizes;
+  }, [warranties]);
+  const total = useMemo(() => Object.entries(totalValue([...visible.pinned, ...visible.soon, ...visible.covered, ...visible.hidden.filter(w => w.end_date >= today)])).map(([cur, sum]) => formatMoney(sum, cur, i18n.language)).join(' + '), [visible, i18n.language, today]);
   const facets = useMemo(() => warrantyFacets(warranties), [warranties]);
   const docHits = useMemo(() => {
     if (!words.length) return [];
-    return documents.filter((d) => words.every((word) => plain(`${d.filename} ${t(`docLabel.${d.label}`)} ${d.product_name ?? ''}`).includes(word) || (d.text ?? '').includes(word))).slice(0, 5);
-  }, [documents, words, t]);
+    return (searchDocs?.q === searchQuery ? searchDocs.list : documents).filter((d) => words.every((word) => plain(`${d.filename} ${t(`docLabel.${d.label}`)} ${d.product_name ?? ''}`).includes(word) || (d.text ?? '').includes(word))).slice(0, 5);
+  }, [documents, words, t, searchDocs, searchQuery]);
   const recent = useMemo(() => {
     void recentVersion;
     const live = new Set([...warranties, ...archived].map((w) => w.id));
@@ -320,6 +313,7 @@ export default function Home() {
   const renderWarranty = useCallback(({ item }: { item: Warranty }) => (
     <WarrantyRow
       warranty={item}
+      parts={item.bundle_id ? bundleSizes.get(item.bundle_id) : undefined}
       style={styles.ticketGap} // a stable reference lets unchanged rows skip renders during sync progress and typing
       density={density}
       selecting={selecting}
@@ -327,8 +321,8 @@ export default function Home() {
       onToggle={toggle}
       onLongPress={startSelect}
     />
-  ), [styles, density, selecting, selected, toggle, startSelect]);
-  if (!name) return <Redirect href="/onboarding" />;
+  ), [styles, density, selecting, selected, toggle, startSelect, bundleSizes]);
+  if (name === null) return <Redirect href="/onboarding" />;
   const all: Filter = { kind: 'all' };
   const inAll = (f: Filter) =>
     f.kind === 'all' ? facets.total : f.kind === 'account' ? facets.accounts.get(f.id) ?? 0 : f.kind === 'manual' ? facets.accounts.get('manual') ?? 0
@@ -407,7 +401,7 @@ export default function Home() {
         {!selecting && (
           <>
             <RoundButton icon="search-outline" label={t('home.search')} selected={searching} onPress={() => { if (searching) { setQuery(''); Keyboard.dismiss(); } setSearchOpen(!searching); }} />
-            <RoundButton icon="funnel-outline" label={t('home.filter')} color={filter.kind !== 'all' || quick ? colors.tint : colors.ink} selected={filter.kind !== 'all' || quick !== null} onPress={() => filterMenu.current?.open()} />
+            <RoundButton testID="ticket-filter" icon="funnel-outline" label={t('home.filter')} color={filter.kind !== 'all' || quick ? colors.tint : colors.ink} selected={filter.kind !== 'all' || quick !== null} onPress={() => filterMenu.current?.open()} />
           </>
         )}
       </View>
@@ -419,7 +413,7 @@ export default function Home() {
             style={styles.searchInput}
             value={query}
             onChangeText={setQuery}
-            placeholder={t('home.search')}
+            testID="ticket-search" placeholder={t('home.search')}
             placeholderTextColor={colors.ink2}
             selectionColor={colors.tint}
             accessibilityLabel={t('home.search')}

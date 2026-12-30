@@ -4,9 +4,13 @@
     "appVersionSource": "remote"
   },
   "build": {
+    "production": {
+      "extends": "preview",
+      "channel": "production"
+    },
     "preview": {
       "distribution": "internal",
-      "channel": "preview",
+      "channel": "staging",
       "android": {
         "buildType": "apk"
       },

@@ -77,7 +77,7 @@ export default function Inbox() {
         keyExtractor={(r) => String(r.id)}
         ListEmptyComponent={<EmptyState message={t('inbox.empty')} icon="file-tray-outline" />}
         renderItem={({ item, index }) => (
-          <Row separator={index > 0} style={[styles.card, index === 0 && styles.first, index === items.length - 1 && styles.last]} onPress={() => setStep({ item, step: 'menu' })} chevron
+          <Row testID={`inbox-item-${index}`} separator={index > 0} style={[styles.card, index === 0 && styles.first, index === items.length - 1 && styles.last]} onPress={() => setStep({ item, step: 'menu' })} chevron
             accessibilityLabel={`${item.filename}, ${formatDate(item.received_at.slice(0, 10), i18n.language)}`}>
             <DocThumb localPath={item.local_path} size={36} />
             <View style={styles.text}>

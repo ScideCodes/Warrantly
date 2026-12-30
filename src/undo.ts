@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { getDb } from '@/db/client';
-import { purgeDeleted } from '@/db/features.ts';
+import { purgeDeleted, type Deletion } from '@/db/features.ts';
 import { deleteDocuments } from '@/documents';
 
 // Undo (shortlist 9): a delete marks rows first; the snackbar offers Undo for UNDO_MS, then the rows and the
@@ -63,10 +63,10 @@ export function useUndo(): State {
 }
 
 // Deletes whose window has passed: rows marked before `before`, and their now unused files.
-export async function purgeBefore(before: string): Promise<void> {
+export async function commitDeletion(before: string | Deletion): Promise<void> {
   const db = await getDb();
   deleteDocuments(await purgeDeleted(db, before));
 }
 
 // App start: anything marked more than a window ago (the app was closed during it) is finished now.
-export const finishPendingDeletes = (now = Date.now()): Promise<void> => purgeBefore(new Date(now - UNDO_MS).toISOString());
+export const finishPendingDeletes = (now = Date.now()): Promise<void> => commitDeletion(new Date(now - UNDO_MS).toISOString());

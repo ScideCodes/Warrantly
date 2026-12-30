@@ -8,8 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Group } from '@/components/ui';
 import { NavBar } from '@/components/Page';
 import { getDb } from '@/db/client';
-import { getWarranty } from '@/db/repo.ts';
-import { stickerId } from '@/sticker';
+import { resolveSticker, stickerId } from '@/sticker';
 import { BAR_H, colors, TYPE, themed } from '@/theme';
 
 // Reads a Warrantly QR sticker and opens that warranty. Same camera screen as the serial scanner.
@@ -26,7 +25,8 @@ export default function ScanSticker() {
     const id = stickerId(r.data);
     if (id === null) { setNote(t('sticker.notOurs')); return; }
     busy.current = true;
-    if (await getWarranty(await getDb(), id)) router.replace(`/warranty/${id}` as Href);
+    if (typeof id === 'number') { setNote(t('upgrade.legacy')); busy.current = false; return; }
+    if (await resolveSticker(await getDb(), id)) router.replace(`/warranty/${id}` as Href);
     else { setNote(t('sticker.notHere')); busy.current = false; }
   };
 

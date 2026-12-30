@@ -1,27 +1,18 @@
 # Releasing
 
-Warrantly ships in two ways.
+The Android runtime follows the version in app.json. The 1.4.0 PDF viewer needs a new APK. Older 1.3.0 builds stay on preview. The EAS preview profile now tracks staging and production builds track production. Map those channels to separate branches before the first release. Owner builds have updates disabled.
 
-- **Over the air.** JavaScript and asset changes reach compatible installed builds on the `preview` channel without a new
-  APK. The runtime version equals the app version in `app.json`.
-- **New build.** Native code changes need a new `version` in `app.json`, then an APK from the
-  **Release APK** workflow (`.github/workflows/release-apk.yml`, run it from the Actions tab). Download the
-  `warrantly-apk` artifact and attach it to the GitHub release.
+## Android
 
-## OTA records
+Run Device test on the exact commit. Use Release APK without the release option for a build artifact. Only an exact version tag such as `v1.4.0` or a manual release can publish. The latest emulator run on that commit must pass.
 
-```sh
-scripts/ota-release.sh "What changed, in plain words"
-```
+## JavaScript and asset updates
 
-The script checks that the commit is pushed, publishes the update, and creates the pre-release `v<version>-ota.<n>`
-with the update group in its notes. Use `DRAFT=1` to review a release before it goes live.
+Use a clean checkout of a pushed commit with Node 24, dependencies installed and Expo types generated. Stage and production use the same production environment. Each publication creates a GitHub prerelease under `ota/` with its group ID and commit. An APK path may be supplied as the last argument.
 
-The stable release of each app version carries its installable APK. OTA records are prereleases and never replace the stable release as Latest. An optional APK can be attached to an OTA record:
-
-```sh
-scripts/ota-release.sh "Update description" path/to/app.apk
-```
+1. Rehearse locally with `DRAFT=1 bash scripts/ota-release.sh "Description"` or `bash scripts/ota-release.sh --dry-run "Description"`. Both exit before contacting GitHub or Expo.
+2. Stage with `bash scripts/ota-release.sh "Description"`. Test that group on a staging build.
+3. Promote with `PROMOTE_GROUP=<staged-group-id> bash scripts/ota-release.sh "Description"`. The script checks the exact staging tag and emulator result, then republishes the tested group.
 
 ## 1.0.0
 

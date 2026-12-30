@@ -190,7 +190,7 @@ export default function EditWarranty() {
     ]),
   );
 
-  const named = !!getUsername(); // a shortcut or widget link can open the form before onboarding
+  const named = getUsername() !== null; // a shortcut or widget link can open the form before onboarding
   useEffect(() => {
     if (!named) return;
     if (inbox) {
@@ -333,8 +333,8 @@ export default function EditWarranty() {
         let reviewId = 0;
         await current.save(async path => {
           const db = await getDb();
-          reviewId = (await db.runAsync('INSERT INTO inbox (local_path, filename, text, source_key, received_at) VALUES (?, ?, ?, ?, ?)',
-            [path, 'receipt.pdf', result.text, `scan:${path}`, new Date().toISOString()])).lastInsertRowId;
+          reviewId = (await db.runAsync('INSERT INTO inbox (local_path, filename, text, source_key, received_at, replacement_key) VALUES (?, ?, ?, ?, ?, (SELECT public_id FROM warranties WHERE id=?))',
+            [path, 'receipt.pdf', result.text, `scan:${path}`, new Date().toISOString(), replacementFor ? Number(replacementFor) : null])).lastInsertRowId;
         });
         if (!mounted.current) return;
         setScan(previous); // the Add tab stays mounted under review: it must not stay busy
@@ -505,6 +505,8 @@ export default function EditWarranty() {
           <Group>
             {isGmailImportEnabled() && way('mail-outline', t('form.fromEmail'), () => router.navigate('/settings'), 'add-email')}
             {way('document-outline', t('form.fromFile'), () => runScan(importDocument), 'add-file', isGmailImportEnabled())}
+            {way('hardware-chip-outline', t('upgrade.pcBuild'), () => runScan(importDocument), 'add-build', true)}
+            {way('qr-code-outline', t('sticker.scan'), () => router.push('/scan-sticker'), 'scan-sticker', true)}
             {way('create-outline', t('form.typeIt'), () => setTyping(true), 'add-manual', true)}
           </Group>
         </Page>
@@ -527,7 +529,7 @@ export default function EditWarranty() {
                 {saveError}
               </Text>
             )}
-            <Button title={t(isSaving ? 'viewer.saving' : 'form.save')} onPress={save} disabled={busy && !isSaving} busy={isSaving} />
+            <Button testID="save-ticket" title={t(isSaving ? 'viewer.saving' : 'form.save')} onPress={save} disabled={busy && !isSaving} busy={isSaving} />
           </>
         }
       >
@@ -543,17 +545,17 @@ export default function EditWarranty() {
             )}
           </View>
         )}
-        {!existing && !typing && (
+        {!existing && (
           <>
             <SectionHeader title={t('form.fromDocument')} first />
             <Group style={styles.panel}>
               <View style={[styles.methods, stackMethods && styles.methodsStacked]}>
                 <Button kind="secondary" title={t('form.scanShort')} icon="camera-outline" onPress={() => runScan(scanDocument)} disabled={busy && scan.state !== 'busy'} busy={scan.state === 'busy'} accessibilityLabel={t('form.scan')} style={!stackMethods && styles.flex} />
-                <Button kind="secondary" title={t('form.importShort')} icon="folder-open-outline" onPress={() => runScan(importDocument)} disabled={busy} accessibilityLabel={t('form.import')} style={!stackMethods && styles.flex} />
+                <Button kind="secondary" testID="attach-import" title={t('form.importShort')} icon="folder-open-outline" onPress={() => runScan(importDocument)} disabled={busy} accessibilityLabel={t('form.import')} style={!stackMethods && styles.flex} />
               </View>
               {scan.state === 'done' || scan.state === 'attached' ? (
                 // Review before save: say plainly that the form was filled from the document.
-                <View style={styles.review} accessibilityLiveRegion="polite">
+                <View testID="proof-attached" style={styles.review} accessibilityLiveRegion="polite">
                   <AppIcon name="checkmark-circle" size={20} color={colors.ok} />
                   <Text style={styles.reviewText}>{t(scan.state === 'done' ? 'form.scanned' : 'form.imported')}</Text>
                 </View>

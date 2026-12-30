@@ -38,6 +38,7 @@ export default function ImportReview() {
   const styles = useStyles();
   const [item, setItem] = useState<InboxItem | null>(null);
   const [draft, setDraft] = useState<ReviewDraft | null>(null);
+  const [suggestion, setSuggestion] = useState<ReviewDraft | null>(null);
   const [remember, setRemember] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -69,12 +70,17 @@ export default function ImportReview() {
         } catch { if (active) setError(i18n.t('importReview.readFailed')); }
       }
       if (!active) return;
-      const smart = await askAboutReceipt(found.text, todayYmd());
-      if (!active) return;
-      const initial = reviewDraft(found.text, todayYmd(), {}, smart);
-      readAs.current = initial.store; // corrections are remembered under the store as it was read
+      const initial = reviewDraft(found.text, todayYmd());
+      readAs.current = initial.store;
+      const choices = readChoices(initial.store);
+      const rules = reviewDraft(found.text, todayYmd(), choices);
       setItem(found);
-      setDraft(reviewDraft(found.text, todayYmd(), readChoices(initial.store), smart));
+      setDraft(rules);
+      setSuggestion(null);
+      // A late model answer can only be applied by tapping a specific suggestion.
+      void askAboutReceipt(found.text, todayYmd()).then(smart => {
+        if (active && !saving.current && Object.keys(smart).length) setSuggestion(reviewDraft(found.text, todayYmd(), choices, smart));
+      }).catch(() => {});
     }).catch(() => { if (active) setError(i18n.t('importReview.loadFailed')); });
     return () => { active = false; };
   }, [inbox, attempt, i18n]);
@@ -90,7 +96,7 @@ export default function ImportReview() {
       if (!confirmed) {
         const existing = [...await listWarranties(db, 'complete'), ...await listWarranties(db, 'needs_input'), ...await listArchived(db)];
         const candidates = draft.products.filter(p => p.selected).map((p, i) => ({ id: -(i + 1), product_name: p.name, store_name: draft.store, purchase_date: draft.date, order_number: draft.order || null, ...serialFields({ serial_numbers: JSON.stringify(p.serials ?? []) }), coverage: p.coverage ?? null, bundle_id: null, status: 'complete' }));
-        const matches = duplicatePairs([...existing, ...candidates], new Set()).filter(p => (p.a.id < 0) !== (p.b.id < 0));
+        const matches = duplicatePairs([...existing, ...candidates], new Set(), true);
         if (matches.length) {
           saving.current = false; setBusy(false);
           showAlert(t('duplicateImport.title'), t('duplicateImport.body', { products: [...new Set(matches.map(p => (p.a.id > 0 ? p.a : p.b).product_name))].join(', ') }), [
@@ -122,15 +128,23 @@ export default function ImportReview() {
   );
   return <>
     <Page title={t('importReview.title')} lead={t('importReview.lead')}
-      footer={draft ? <Button title={t('importReview.save', { count })} onPress={() => void save()} busy={busy} disabled={!reviewValid(draft) || busy} /> : undefined}>
+      footer={draft ? <Button testID="review-save" title={t('importReview.save', { count })} onPress={() => void save()} busy={busy} disabled={!reviewValid(draft) || busy || (!!item?.replacement_key && draft.products.length > 1 && !draft.products[draft.replacementIndex ?? -1]?.selected)} /> : undefined}>
       {!draft ? <View style={styles.status}>{error ? <><Text style={styles.error}>{error}</Text><Button kind="secondary" title={t('home.retry')} onPress={() => { setError(null); setAttempt(a => a + 1); }} /></> : <ActivityIndicator color={colors.ink2} />}</View> : <>
         <Button kind="secondary" title={t('importReview.preview')} onPress={() => router.push({ pathname: '/document', params: { path: item!.local_path, title: item!.filename } })} />
         <SectionHeader title={t('importReview.purchase')} />
         <Group style={styles.group}>
-          <View style={styles.field}><View style={styles.heading}><Text style={styles.label}>{t('form.store')}</Text>{sourceButton(draft.store, t('form.store'))}</View><Input accessibilityLabel={t('form.store')} value={draft.store} placeholder={t('importReview.required')} onChangeText={store => setDraft(d => d && ({ ...d, store }))} editable={!busy} /></View>
-          <View style={styles.field}><View style={styles.heading}><Text style={styles.label}>{t('form.purchaseDate')}</Text>{sourceButton(draft.date, t('form.purchaseDate'))}</View><Button kind="secondary" title={draft.date ? formatDate(draft.date, i18n.language) : t('importReview.chooseDate')} disabled={busy} onPress={() => pickDate({ title: t('form.purchaseDate'), value: draft.date || todayYmd(), onPick: date => setDraft(d => d && ({ ...d, date })) })} /></View>
+          <View style={styles.field}><View style={styles.heading}><Text style={styles.label}>{t('form.store')}</Text>{sourceButton(draft.store, t('form.store'))}</View><Input testID="review-store" accessibilityLabel={t('form.store')} value={draft.store} placeholder={t('importReview.required')} onChangeText={store => setDraft(d => d && ({ ...d, store }))} editable={!busy} /></View>
+          <View style={styles.field}><View style={styles.heading}><Text style={styles.label}>{t('form.purchaseDate')}</Text>{sourceButton(draft.date, t('form.purchaseDate'))}</View><Button testID="review-date" kind="secondary" title={draft.date ? formatDate(draft.date, i18n.language) : t('importReview.chooseDate')} disabled={busy} onPress={() => pickDate({ title: t('form.purchaseDate'), value: draft.date || todayYmd(), onPick: date => setDraft(d => d && ({ ...d, date })) })} /></View>
           <View style={styles.field}><Text style={styles.label}>{t('form.orderNumber')}</Text><Input accessibilityLabel={t('form.orderNumber')} value={draft.order} onChangeText={order => setDraft(d => d && ({ ...d, order }))} editable={!busy} /></View>
         </Group>
+        <ChoicePills disabled={busy} options={(['receipt', 'warranty_card', 'other'] as const).map(label => ({
+          key: label, label: t(`docLabel.${label}`), selected: label === draft.label,
+          onPress: () => setDraft(d => d && ({ ...d, label })),
+        }))} />
+        {suggestion && (['store', 'date', 'order'] as const).map(k => suggestion[k] && suggestion[k] !== draft[k] ?
+          <Button key={k} kind="secondary" disabled={busy} title={t('upgrade.suggest', { value: suggestion[k] })} onPress={() => setDraft(d => d && ({ ...d, [k]: suggestion[k] }))} /> : null)}
+        {item?.replacement_key && <Text style={styles.hint}>{t('upgrade.choosePart')}</Text>}
+        {draft.products.length > 1 && <Text style={styles.hint}>{t('upgrade.bundleInfo')}</Text>}
         <SectionHeader title={t('importReview.products')} />
         {draft.products.map((product, index) => <Group key={index} style={styles.product}>
           <Row onPress={() => !busy && update(index, { selected: !product.selected })} accessibilityRole="checkbox" accessibilityState={{ checked: product.selected }} accessibilityLabel={product.name || t('importReview.product', { n: index + 1 })}>
@@ -138,11 +152,24 @@ export default function ImportReview() {
             <Text style={styles.label}>{t('importReview.product', { n: index + 1 })}</Text>
           </Row>
           {product.selected && <View style={styles.productFields}>
+            {item?.replacement_key && draft.products.length > 1 && <Button kind="secondary" title={t(draft.replacementIndex === index ? 'upgrade.chosen' : 'upgrade.choosePart')} disabled={busy}
+              onPress={() => setDraft(d => d && ({ ...d, replacementIndex: index }))} />}
+            {suggestion && draft.products.length === 1 && suggestion.products.length === 1 && (['name','price','months','serials'] as const).map(key => {
+              const next = suggestion.products[0];
+              const value = key === 'serials' ? next.serials?.[0]?.value : key === 'price' && next.price ? `${next.price} ${next.currency}` : next[key];
+              if (!value || JSON.stringify(next[key]) === JSON.stringify(product[key])) return null;
+              return <Button key={key} kind="secondary" title={t('upgrade.suggest', { value: String(value) })} disabled={busy}
+                onPress={() => update(index, key === 'price' ? { price: next.price, currency: next.currency } : { [key]: next[key] })} />;
+            })}
             {product.remembered && <Text style={styles.hint}>{t('importReview.remembered')}</Text>}
             <View style={styles.heading}><Text style={styles.label}>{t('form.product')}</Text>{sourceButton(product.original, t('form.product'))}</View>
-            <Input accessibilityLabel={`${t('form.product')} ${index + 1}`} value={product.name} placeholder={t('importReview.required')} onChangeText={name => update(index, { name })} editable={!busy} />
+            <Input testID={`review-product-${index}`} accessibilityLabel={`${t('form.product')} ${index + 1}`} value={product.name} placeholder={t('importReview.required')} onChangeText={name => update(index, { name })} editable={!busy} />
             <View style={styles.heading}><Text style={styles.label}>{t('importReview.months')}</Text>{sourceButton(product.original || product.months, t('importReview.months'))}</View>
-            <Input accessibilityLabel={`${t('importReview.months')} ${index + 1}`} keyboardType="number-pad" value={product.months} placeholder={t('importReview.enterMonths')} onChangeText={months => update(index, { months })} editable={!busy} />
+            <Input testID={`review-months-${index}`} accessibilityLabel={`${t('importReview.months')} ${index + 1}`} keyboardType="number-pad" value={product.months} placeholder={t('importReview.enterMonths')} onChangeText={months => update(index, { months })} editable={!busy} />
+            <View style={styles.heading}><Text style={styles.label}>{t('form.startDate')}</Text>{sourceButton(product.start || draft.date, t('form.startDate'))}</View>
+            <Button kind="secondary" disabled={busy} title={product.start ? formatDate(product.start, i18n.language) : t('upgrade.sameDate')}
+              onPress={() => pickDate({ title: t('form.startDate'), value: product.start || draft.date || todayYmd(), onPick: start => update(index, { start }) })} />
+            {product.start ? <Button kind="secondary" disabled={busy} title={t('upgrade.sameDate')} onPress={() => update(index, { start: '' })} /> : null}
             <PriceField amount={product.price ?? ''} currency={product.currency ?? localCurrency()} disabled={busy}
               onAmount={price => update(index, { price, currency: product.currency ?? localCurrency() })} onCurrency={currency => update(index, { currency })} />
             <View style={styles.field}>
@@ -161,7 +188,7 @@ export default function ImportReview() {
         <Button kind="secondary" title={t('importReview.add')} disabled={busy || draft.products.length >= 100} onPress={() => setDraft(d => d && ({ ...d, products: [...d.products, { original: '', name: '', months: '', selected: true }] }))} />
         <Group style={styles.remember}><Text style={styles.flex}>{t('importReview.remember')}</Text><Switch value={remember} onValueChange={setRemember} disabled={busy} accessibilityLabel={t('importReview.remember')} /></Group>
         <Text style={styles.hint}>{t('importReview.local')}</Text>
-        <Button kind="secondary" title={t('importReview.forget')} disabled={busy} onPress={() => { forgetChoices(reviewDraft(item!.text, todayYmd()).store); setRemember(false); }} />
+        <Button kind="secondary" title={t('importReview.forget')} disabled={busy} onPress={() => { forgetChoices(readAs.current); setRemember(false); }} />
         {!reviewValid(draft) && <Text style={styles.hint}>{t('importReview.requiredHint')}</Text>}
         {error && <Text style={styles.error}>{error}</Text>}
       </>}

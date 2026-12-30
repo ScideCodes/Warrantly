@@ -1,0 +1,13 @@
+appId: dev.warrantly.app
+---
+- tapOn: { id: "tab-add" }
+- scrollUntilVisible: { element: { id: "add-manual" }, centerElement: true }
+- tapOn: { id: "add-manual" }
+- scrollUntilVisible: { element: { id: "product_name" }, centerElement: true }
+- tapOn: { id: "product_name" }
+- inputText: "${PRODUCT}"
+- hideKeyboard
+- scrollUntilVisible: { element: { id: "store_name" }, centerElement: true }
+- tapOn: { id: "store_name" }
+- inputText: "${STORE}"
+- hideKeyboard

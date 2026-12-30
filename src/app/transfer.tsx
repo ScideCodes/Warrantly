@@ -1,7 +1,8 @@
 import { EmptyState } from '@/components/EmptyState';
 import { Text, View } from '@/components/themeMotion';
 import { useEffect, useState } from 'react';
-import { router, useLocalSearchParams } from 'expo-router';
+import { useOutbound } from '@/outbound';
+import { useLocalSearchParams } from 'expo-router';
 import { StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import AppIcon from '@/components/Icon';
@@ -21,6 +22,7 @@ import { TransferSkeleton } from '@/components/Skeleton';
 // only, and sent with any app. Documents go as they are, which is said plainly.
 export default function Transfer() {
   const styles = useStyles();
+  const outbound = useOutbound();
   const { t } = useTranslation();
   const { id } = useLocalSearchParams<{ id: string }>();
   const [w, setW] = useState<Warranty | null>(null);
@@ -34,7 +36,7 @@ export default function Transfer() {
       setW(await getWarranty(db, Number(id)));
       const [found] = await sharedWarranties(db, [Number(id)]);
       setItem(found ?? null);
-      setDocs(new Set((found?.documents ?? []).map((_, i) => i))); // documents are what a buyer needs most
+      setDocs(new Set<number>());
       setLoaded(true);
     }).catch(() => setLoaded(true));
   }, [id]);
@@ -43,7 +45,21 @@ export default function Transfer() {
   if (!loaded) return <Page title={t('transfer.title')}><TransferSkeleton /></Page>;
   if (!w || !item) return <Page title={t('transfer.title')}><EmptyState icon="shield-checkmark-outline" message={t('transfer.unavailable')} /></Page>;
   const name = displayName(t, w);
-  const chosen = () => transferItem(item, fields, docs);
+  const chosen = () => {
+    const value = transferItem(item, fields, docs);
+    return { ...value, documents: value.documents.map(outbound.choose) };
+  };
+  function preview(kind: 'file' | 'pdf') {
+    const selected = chosen();
+    const lines = [
+      name, ...Array.from(fields, k => t(`transfer.field_${k}`)),
+      kind === 'file' ? selected.documents.map(d => d.filename).join('\n') : t('upgrade.summaryOnly'),
+    ];
+    showAlert(t('upgrade.outbound'), lines.filter(Boolean).join('\n'), [
+      { text: t('detail.cancel'), style: 'cancel' },
+      { text: t(kind === 'file' ? 'transfer.sendFile' : 'transfer.sendPdf'), onPress: () => void send(kind) },
+    ]);
+  }
   const fileName = name.replace(/[^\p{L}\p{N} -]/gu, '').trim() || 'warranty';
 
   async function send(kind: 'pdf' | 'file') {
@@ -78,8 +94,8 @@ export default function Transfer() {
       lead={t('transfer.lead', { name })}
       footer={
         <View style={styles.actions}>
-          <Button title={t('transfer.sendFile')} icon="share-outline" onPress={() => void send('file')} busy={busy === 'file'} disabled={busy !== null} />
-          <Button kind="secondary" title={t('transfer.sendPdf')} icon="document-text-outline" onPress={() => void send('pdf')} busy={busy === 'pdf'} disabled={busy !== null} />
+          <Button title={t('transfer.sendFile')} icon="share-outline" onPress={() => preview('file')} busy={busy === 'file'} disabled={busy !== null} />
+          <Button kind="secondary" title={t('transfer.sendPdf')} icon="document-text-outline" onPress={() => preview('pdf')} busy={busy === 'pdf'} disabled={busy !== null} />
         </View>
       }
     >
@@ -94,8 +110,11 @@ export default function Transfer() {
           <SectionHeader title={t('transfer.documents')} />
           <Group>
             {item.documents.map((d, i) => <View key={i}>
-              {check(docs.has(i), d.filename, () => setDocs((s) => toggle(s, i)), i > 0, d.label ? t(`docLabel.${d.label}`) : undefined)}
-              {d.local_path && <Button kind="secondary" title={t('redact.title')} onPress={() => router.push({ pathname: '/redact', params: { path: d.local_path! } })} />}
+              {check(docs.has(i), outbound.choose(d).filename, () => setDocs((s) => toggle(s, i)), i > 0, d.label ? t(`docLabel.${d.label}`) : undefined)}
+              {d.local_path && <>
+                <Button kind="secondary" title={t('upgrade.viewCopy')} onPress={() => outbound.preview(d.local_path!, d.filename)} />
+                <Button kind="secondary" title={t('redact.title')} onPress={() => outbound.review(d.local_path!)} />
+              </>}
             </View>)}
           </Group>
         </>

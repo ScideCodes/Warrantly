@@ -355,6 +355,7 @@ export function Segmented<K extends string>({ options, value, onChange, large }:
             }}
             style={({ pressed }) => [styles.segOption, large && styles.segOptionLarge, optionWidth !== undefined && { flex: 0, width: optionWidth }, columns < options.length && { minHeight: 44 }, pressed && { opacity: 0.72 }, !selected && on && styles.segOn]}
             accessibilityRole="radio"
+            testID={`choice-${o.key}`}
             accessibilityLabel={o.label}
             accessibilityState={{ checked: on }}
           >

@@ -3,7 +3,7 @@ import { encodeSerialEntries, mergeSerialEntries } from '../serialNumbers.ts';
 // collections, claims, custom reminders, the document inbox, the text index, duplicates, bundles and backup
 // state. Same rules as repo.ts: plain SQL through `Db`, so node tests run the real queries.
 import { DOC_LABELS, purgeWarrantyRows, unreferenced, type Db, type DocLabel, type Warranty, type WarrantyRow } from './repo.ts';
-import { endDate } from '../warranty.ts';
+import { endDate, isValidYmd } from '../warranty.ts';
 
 type Param = string | number | null;
 const marks = (n: number) => Array.from({ length: n }, () => '?').join(', ');
@@ -33,27 +33,35 @@ export async function restoreCategories(db: Db, before: CategoryUndo): Promise<v
 
 // --- Undoable delete: rows are marked first and purged after the undo window (src/undo.ts) ---
 
-export async function softDeleteWarranties(db: Db, ids: number[], now = new Date().toISOString()): Promise<void> {
-  if (ids.length) await db.runAsync(`UPDATE warranties SET deleted_at = ? WHERE id IN (${marks(ids.length)}) AND deleted_at IS NULL`, [now, ...ids]);
+export type Deletion = { table: 'warranties' | 'attachments'; ids: number[]; token: string };
+
+async function markDeleted(db: Db, table: Deletion['table'], ids: number[], now: string): Promise<Deletion> {
+  const { token } = (await db.getFirstAsync<{ token: string }>('SELECT lower(hex(randomblob(16))) AS token', []))!;
+  if (ids.length) await db.runAsync(`UPDATE ${table} SET deleted_at = ?, delete_token = ? WHERE id IN (${marks(ids.length)}) AND deleted_at IS NULL`, [now, token, ...ids]);
+  return { table, ids: [...ids], token };
 }
-export async function undoDeleteWarranties(db: Db, ids: number[]): Promise<void> {
-  if (ids.length) await db.runAsync(`UPDATE warranties SET deleted_at = NULL WHERE id IN (${marks(ids.length)})`, ids);
+export const softDeleteWarranties = (db: Db, ids: number[], now = new Date().toISOString()) => markDeleted(db, 'warranties', ids, now);
+export const softDeleteAttachment = (db: Db, id: number, now = new Date().toISOString()) => markDeleted(db, 'attachments', [id], now);
+export async function undoDeleteWarranties(db: Db, ids: number[], token?: string): Promise<void> {
+  if (ids.length) await db.runAsync(`UPDATE warranties SET deleted_at = NULL, delete_token = NULL WHERE id IN (${marks(ids.length)}) AND (? IS NULL OR delete_token = ?)`, [...ids, token ?? null, token ?? null]);
 }
-export async function softDeleteAttachment(db: Db, id: number, now = new Date().toISOString()): Promise<void> {
-  await db.runAsync('UPDATE attachments SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL', [now, id]);
-}
-export async function undoDeleteAttachment(db: Db, id: number): Promise<void> {
-  await db.runAsync('UPDATE attachments SET deleted_at = NULL WHERE id = ?', [id]);
+export async function undoDeleteAttachment(db: Db, id: number, token?: string): Promise<void> {
+  await db.runAsync('UPDATE attachments SET deleted_at = NULL, delete_token = NULL WHERE id = ? AND (? IS NULL OR delete_token = ?)', [id, token ?? null, token ?? null]);
 }
 
 // Everything marked before `before` goes for good. Runs on app start too, so a delete whose undo window
 // ended while the app was closed is finished then. Returns the files nothing points at any more.
-export async function purgeDeleted(db: Db, before: string): Promise<string[]> {
+export async function purgeDeleted(db: Db, before: string | Deletion): Promise<string[]> {
   const files: string[] = [];
+  const scope = (table: Deletion['table']): [string, Param[]] => typeof before === 'string'
+    ? ['deleted_at < ?', [before]]
+    : before.table === table && before.ids.length ? [`delete_token = ? AND id IN (${marks(before.ids.length)})`, [before.token, ...before.ids]] : ['0', []];
+  const [wsWhere, wsArgs] = scope('warranties');
+  const [docWhere, docArgs] = scope('attachments');
   await db.withTransactionAsync(async () => {
-    const ws = await db.getAllAsync<{ id: number }>('SELECT id FROM warranties WHERE deleted_at IS NOT NULL AND deleted_at < ?', [before]);
+    const ws = await db.getAllAsync<{ id: number }>(`SELECT id FROM warranties WHERE deleted_at IS NOT NULL AND ${wsWhere}`, wsArgs);
     for (const w of ws) files.push(...(await purgeWarrantyRows(db, w.id)));
-    const docs = await db.getAllAsync<{ id: number; local_path: string }>('SELECT id, local_path FROM attachments WHERE deleted_at IS NOT NULL AND deleted_at < ?', [before]);
+    const docs = await db.getAllAsync<{ id: number; local_path: string }>(`SELECT id, local_path FROM attachments WHERE deleted_at IS NOT NULL AND ${docWhere}`, docArgs);
     for (const d of docs) await db.runAsync('DELETE FROM attachments WHERE id = ?', [d.id]);
     files.push(...(await unreferenced(db, docs.map((d) => d.local_path))));
   });
@@ -108,15 +116,16 @@ export async function collectionMembers(db: Db): Promise<Map<number, Set<number>
 
 export const CLAIM_STATUSES = ['submitted', 'in_repair', 'resolved'] as const;
 export type ClaimStatus = (typeof CLAIM_STATUSES)[number];
-export interface Claim { id: number; warranty_id: number; title: string; status: ClaimStatus; submitted_on: string; resolved_on: string | null; notes: string | null }
+export interface Claim { case_number?: string | null; follow_up?: string | null; evidence?: string | null; id: number; warranty_id: number; title: string; status: ClaimStatus; submitted_on: string; resolved_on: string | null; notes: string | null }
 
 export async function listClaims(db: Db, warrantyId: number): Promise<Claim[]> {
-  return db.getAllAsync<Claim>('SELECT id, warranty_id, title, status, submitted_on, resolved_on, notes FROM claims WHERE warranty_id = ? ORDER BY submitted_on DESC, id DESC', [warrantyId]);
+  return db.getAllAsync<Claim>('SELECT id, warranty_id, title, status, submitted_on, resolved_on, notes, case_number, follow_up, evidence FROM claims WHERE warranty_id = ? ORDER BY submitted_on DESC, id DESC', [warrantyId]);
 }
-export async function addClaim(db: Db, warrantyId: number, c: { title: string; submitted_on: string; notes?: string | null }, now = new Date().toISOString()): Promise<number> {
+export async function addClaim(db: Db, warrantyId: number, c: { title: string; submitted_on: string; notes?: string | null; caseNumber?: string; followUp?: string; evidence?: string[] }, now = new Date().toISOString()): Promise<number> {
   if (!c.title.trim()) throw new Error('A claim needs a title');
-  return (await db.runAsync('INSERT INTO claims (warranty_id, title, status, submitted_on, notes, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
-    [warrantyId, c.title.trim(), 'submitted', c.submitted_on, c.notes?.trim() || null, now])).lastInsertRowId;
+  if (c.followUp && (!isValidYmd(c.followUp) || c.followUp < c.submitted_on)) throw new Error('Invalid follow-up date');
+  return (await db.runAsync('INSERT INTO claims (warranty_id, title, status, submitted_on, notes, updated_at, case_number, follow_up, evidence) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [warrantyId, c.title.trim(), 'submitted', c.submitted_on, c.notes?.trim() || null, now, c.caseNumber?.trim() || null, c.followUp || null, c.evidence?.join('\n') || null])).lastInsertRowId;
 }
 // Resolved gets a date (today unless given); moving back out of Resolved clears it.
 export async function updateClaim(db: Db, id: number, c: { status: ClaimStatus; notes?: string | null; resolved_on?: string | null }, today: string, now = new Date().toISOString()): Promise<void> {
@@ -149,14 +158,17 @@ export async function deleteCustomReminder(db: Db, id: number): Promise<void> {
 export async function plannedCustomReminders(db: Db): Promise<CustomReminder[]> {
   return db.getAllAsync(
     `SELECT r.id, r.warranty_id, r.date, r.note FROM custom_reminders r JOIN warranties w ON w.id = r.warranty_id
-      WHERE w.deleted_at IS NULL AND w.archived_at IS NULL AND w.status = 'complete'`,
+      WHERE w.deleted_at IS NULL AND w.archived_at IS NULL AND w.status = 'complete'
+      UNION ALL SELECT -c.id, c.warranty_id, c.follow_up, trim(c.title || ' ' || coalesce(c.case_number, ''))
+      FROM claims c JOIN warranties w ON w.id = c.warranty_id
+      WHERE c.follow_up IS NOT NULL AND c.status != 'resolved' AND w.deleted_at IS NULL AND w.archived_at IS NULL AND w.status = 'complete'`,
     [],
   );
 }
 
 // --- Document inbox: shared or imported files waiting to be assigned ---
 
-export interface InboxItem { id: number; local_path: string; filename: string; text: string; received_at: string }
+export interface InboxItem { replacement_key?: string | null; id: number; local_path: string; filename: string; text: string; received_at: string }
 // False when this share was already taken in (same source key), so a re-delivered intent is not doubled.
 export async function addInbox(db: Db, item: { local_path: string; filename: string; text: string; source_key: string }, now = new Date().toISOString()): Promise<boolean> {
   return (await db.runAsync('INSERT OR IGNORE INTO inbox (local_path, filename, text, source_key, received_at) VALUES (?, ?, ?, ?, ?)',
@@ -164,10 +176,10 @@ export async function addInbox(db: Db, item: { local_path: string; filename: str
 }
 export const hasInboxSource = async (db: Db, sourceKey: string): Promise<boolean> => (await db.getFirstAsync('SELECT 1 FROM inbox WHERE source_key = ?', [sourceKey])) !== null;
 export async function listInbox(db: Db): Promise<InboxItem[]> {
-  return db.getAllAsync('SELECT id, local_path, filename, text, received_at FROM inbox ORDER BY received_at DESC, id DESC', []);
+  return db.getAllAsync('SELECT id, local_path, filename, text, received_at, replacement_key FROM inbox ORDER BY received_at DESC, id DESC', []);
 }
 export async function getInboxItem(db: Db, id: number): Promise<InboxItem | null> {
-  return db.getFirstAsync('SELECT id, local_path, filename, text, received_at FROM inbox WHERE id = ?', [id]);
+  return db.getFirstAsync('SELECT id, local_path, filename, text, received_at, replacement_key FROM inbox WHERE id = ?', [id]);
 }
 // The file moves to the warranty (no copy); the inbox row goes in the same transaction.
 export async function assignInbox(db: Db, id: number, warrantyId: number, label: DocLabel): Promise<void> {
@@ -237,9 +249,9 @@ export interface DocumentRow {
   text_status: 'done' | 'failed' | null;
 }
 // Every live document with its product, for the Documents view and search.
-export async function listAllDocuments(db: Db): Promise<DocumentRow[]> {
+export async function listAllDocuments(db: Db, includeText = true): Promise<DocumentRow[]> {
   return db.getAllAsync<DocumentRow>(
-    `SELECT a.id, a.warranty_id, a.filename, a.local_path, a.label, w.product_name, w.store_name, w.origin, t.text, t.status AS text_status
+    `SELECT a.id, a.warranty_id, a.filename, a.local_path, a.label, w.product_name, w.store_name, w.origin, ${includeText ? 't.text' : 'NULL'} AS text, t.status AS text_status
        FROM attachments a JOIN warranties w ON w.id = a.warranty_id LEFT JOIN doc_text t ON t.local_path = a.local_path
       WHERE a.deleted_at IS NULL AND w.deleted_at IS NULL AND w.status != 'ignored' ORDER BY a.id DESC`,
     [],
@@ -278,6 +290,14 @@ export async function mergeWarranties(db: Db, keepId: number, dropId: number, no
     const drop = await db.getFirstAsync<Record<string, Param>>('SELECT * FROM warranties WHERE id = ? AND deleted_at IS NULL', [dropId]);
     if (!keep || !drop) throw new Error('Warranty not found');
     if ((keep.coverage ?? null) !== (drop.coverage ?? null)) throw new Error('Different covers are kept apart');
+    // Reparent before the unlink-on-delete trigger runs. Never collapse an ancestor into its child.
+    const relation = await db.getFirstAsync(`WITH RECURSIVE chain(root,id) AS (
+      SELECT id,replacement_of FROM warranties WHERE id IN (?,?)
+      UNION SELECT chain.root,w.replacement_of FROM chain JOIN warranties w ON w.id=chain.id
+    ) SELECT 1 FROM chain WHERE id IN (?,?)`, [keepId, dropId, keepId, dropId]);
+    if (relation || (keep.replacement_of && drop.replacement_of && keep.replacement_of !== drop.replacement_of)) throw new Error('Conflicting replacement history');
+    await db.runAsync('UPDATE warranties SET replacement_of = ? WHERE replacement_of = ?', [keepId, dropId]);
+    if (!keep.replacement_of && drop.replacement_of) await db.runAsync('UPDATE warranties SET replacement_of = ? WHERE id = ?', [drop.replacement_of, keepId]);
     const fill = MERGE_FILL.filter((c) => keep[c] === null && drop[c] !== null);
     const serials = mergeSerialEntries(keep, drop);
     const notes = [keep.notes, drop.notes].filter(Boolean).join('\n\n') || null;
@@ -352,6 +372,7 @@ export async function changeCount(db: Db): Promise<number> {
 }
 // `changes` is the count read when the backup's data was taken: later edits stay pending.
 export async function markBackedUp(db: Db, changes: number, docs: string[]): Promise<void> {
+  await db.runAsync('DELETE FROM backed_up_docs', []);
   await db.runAsync(`UPDATE meta SET value = ? WHERE key = 'backup_changes'`, [changes]);
   for (const d of docs) await db.runAsync('INSERT OR IGNORE INTO backed_up_docs (local_path) VALUES (?)', [d]);
 }
@@ -361,6 +382,7 @@ export async function pendingBackup(db: Db): Promise<PendingBackup> {
     `SELECT (SELECT value FROM meta WHERE key = 'changes') AS changes, (SELECT value FROM meta WHERE key = 'backup_changes') AS backup`, []);
   const docs = await db.getFirstAsync<{ n: number }>(
     `SELECT COUNT(*) AS n FROM (SELECT local_path FROM attachments WHERE deleted_at IS NULL UNION SELECT photo_path FROM warranties WHERE photo_path IS NOT NULL AND deleted_at IS NULL
+       UNION SELECT found_photo_path FROM warranties WHERE found_photo_path IS NOT NULL AND deleted_at IS NULL
        UNION SELECT local_path FROM inbox) f WHERE f.local_path NOT IN (SELECT local_path FROM backed_up_docs)`, []);
   return { changes: (row?.changes ?? 0) > (row?.backup ?? 0), documents: docs?.n ?? 0 };
 }

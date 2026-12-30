@@ -102,7 +102,7 @@ export const returnDeadline = (w: { origin: string; warranty_start_date: string;
   w.return_by === '' ? null : w.return_by && isValidYmd(w.return_by) ? w.return_by :
     w.origin === 'gmail' ? addDays(w.warranty_start_date, RETURN_DAYS) : null;
 
-// The nearest `limit` reminders from today on, over all warranties. Only these are scheduled, because iOS
+// Reserve important dates first within the `limit` reminders from today on, over all warranties. Only these are scheduled, because iOS
 // keeps at most 64 pending notifications; the plan is rebuilt on every app open, sync and edit (rolling
 // window). Today's are included: the caller drops them once their time of day has passed.
 // `return_by` adds one reminder two days before the return window closes.
@@ -127,10 +127,12 @@ export function reminderPlan(
     taken.add(`${c.warrantyId}:${c.date}`);
     plan.push({ warrantyId: c.warrantyId, kind: 'custom', daysLeft: 0, date: c.date });
   }
-  return plan
-    .filter((r) => r.date >= today)
-    .sort((a, b) => a.date.localeCompare(b.date) || a.warrantyId - b.warrantyId)
-    .slice(0, limit);
+  const byTime = (a: Reminder, b: Reminder) => a.date.localeCompare(b.date) || a.warrantyId - b.warrantyId;
+  const personal = new Set(custom.map(c => `${c.warrantyId}:${c.date}`));
+  const priority = (r: Reminder) => r.kind !== 'expiry' || r.daysLeft === 0 || personal.has(`${r.warrantyId}:${r.date}`) ? 0
+    : r.daysLeft <= 2 ? 1 : 2;
+  return plan.filter(r => r.date >= today).sort((a, b) => priority(a) - priority(b) || byTime(a, b))
+    .slice(0, limit).sort(byTime);
 }
 
 function addDays(ymd: string, days: number): string {
@@ -158,14 +160,14 @@ const PRODUCT_ICONS: [RegExp, string][] = [
   [/porszivo|vacuum|roomba/, 'vacuum-outline'],
   [/mikro|microwave/, 'microwave'],
   [/kave|coffee|espresso/, 'coffee-maker-outline'],
-  [/telefon|phone|iphone|galaxy s|pixel|xiaomi|redmi/, 'cellphone'],
+  [/telefon|\bphones?\b|iphone|galaxy s|pixel|xiaomi|redmi/, 'cellphone'],
   [/tablet|ipad|galaxy tab/, 'tablet'],
   [/laptop|notebook|macbook|thinkpad|chromebook/, 'laptop'],
   [/monitor|kijelzo/, 'monitor'],
-  [/tv|televizio|television|oled|qled/, 'television'],
+  [/\btv\b|televizio|television|oled|qled/, 'television'],
   [/fulhallgato|headphone|earbud|airpods|buds|headset/, 'headphones'],
   [/hangszoro|speaker|soundbar|hangfal/, 'speaker'],
-  [/ora|watch|okosora/, 'watch-variant'],
+  [/ora\b|watch|okosora/, 'watch-variant'],
   [/kamera|camera|fenykepezo|gopro/, 'camera-outline'],
   [/konzol|playstation|ps5|xbox|switch|controller/, 'gamepad-variant-outline'],
   [/nyomtato|printer/, 'printer-outline'],

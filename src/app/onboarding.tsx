@@ -20,7 +20,7 @@ export default function Onboarding() {
   const trimmed = name.trim();
 
   function submit() {
-    if (!trimmed) return;
+
     markWhatsNewSeen(); // a new user has nothing to compare with
     setAskLock(true);
   }
@@ -42,8 +42,8 @@ export default function Onboarding() {
             <Text style={styles.subtitle}>{t('onboarding.lockBody')}</Text>
           </View>
           <View style={styles.choices}>
-            <Button title={t('onboarding.setUpPin')} onPress={() => finish(true)} />
-            <Button kind="secondary" title={t('onboarding.later')} onPress={() => finish(false)} />
+            <Button testID="welcome-pin" title={t('onboarding.setUpPin')} onPress={() => finish(true)} />
+            <Button testID="welcome-later" kind="secondary" title={t('onboarding.later')} onPress={() => finish(false)} />
           </View>
         </ScrollView>
       </SafeAreaView>
@@ -61,11 +61,19 @@ export default function Onboarding() {
           <Text style={styles.subtitle}>{t('onboarding.subtitle')}</Text>
         </View>
 
+        <Button testID="welcome-scan" title={t('form.scanBig')} onPress={() => {
+          markWhatsNewSeen(); setUsername(trimmed); router.replace('/warranty/edit?scan=1');
+        }} />
+        <Button kind="secondary" testID="welcome-manual" title={t('form.typeIt')} onPress={() => {
+          markWhatsNewSeen(); setUsername(trimmed); router.replace('/warranty/edit');
+        }} />
+        <Button kind="secondary" title={t('backup.restore')} onPress={() => router.push('/restore')} />
+        <Button kind="secondary" title={t('upgrade.fromFile')} onPress={() => router.push('/restore?file=1')} />
         <Group style={styles.field}>
           <Text style={styles.label} nativeID="nameLabel">
             {t('onboarding.nameLabel')}
           </Text>
-          <Input
+          <Input testID="welcome-name"
             value={name}
             onChangeText={setName}
             onSubmitEditing={submit}
@@ -80,7 +88,7 @@ export default function Onboarding() {
           <Text style={styles.helper}>{t('onboarding.nameHelper')}</Text>
         </Group>
 
-        <Button title={t('onboarding.continue')} onPress={submit} disabled={!trimmed} />
+        <Button testID="welcome-continue" title={t(trimmed ? 'onboarding.continue' : 'upgrade.skipName')} onPress={submit} />
       </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>

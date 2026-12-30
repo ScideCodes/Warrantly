@@ -42,8 +42,12 @@ class PdfPagesModule : Module() {
   private fun renderPage(renderer: PdfRenderer, i: Int, width: Int): Bitmap {
     val page = renderer.openPage(i)
     try {
-      val height = maxOf(1, width * page.height / maxOf(1, page.width))
-      val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+      // Long thermal receipts can be much taller than A4. Bound both axes and the pixel budget.
+      val ratio = page.height.toDouble() / maxOf(1, page.width)
+      val safeWidth = minOf(width.coerceIn(1, 2400).toDouble(), kotlin.math.sqrt(8_000_000.0 / ratio), 12000.0 / ratio)
+        .toInt().coerceAtLeast(1)
+      val height = (safeWidth * ratio).toInt().coerceIn(1, 12000)
+      val bitmap = Bitmap.createBitmap(safeWidth, height, Bitmap.Config.ARGB_8888)
       bitmap.eraseColor(Color.WHITE) // pages without a background would render transparent
       page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
       return bitmap
@@ -55,10 +59,47 @@ class PdfPagesModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("PdfPages")
 
+    // List geometry is cheap. Only mounted rows ask for a bitmap.
+    AsyncFunction("layoutPages") { fileUri: String, limit: Int ->
+      withRenderer(fileOf(fileUri)) { renderer ->
+        val count = renderer.pageCount
+        if (count < 1) throw Exception("empty")
+        val pages = (0 until (if (count > limit) 0 else count)).map { i ->
+          val page = renderer.openPage(i)
+          try {
+            mapOf("uri" to "", "width" to page.width, "height" to page.height)
+          } finally { page.close() }
+        }
+        mapOf("pageCount" to count, "pages" to pages)
+      }
+    }
+
+    AsyncFunction("renderViewPage") { fileUri: String, width: Int, index: Int ->
+      val context = appContext.reactContext ?: throw Exception("Android context is not available")
+      val source = fileOf(fileUri)
+      val dir = File(context.cacheDir, "pdf-pages/${source.name}/view")
+      dir.mkdirs()
+      val target = File(dir, "${source.lastModified()}-${source.length()}-$width-$index.png")
+      if (!target.exists() || target.length() == 0L) {
+        withRenderer(source) { renderer ->
+          val bitmap = renderPage(renderer, index, width)
+          val tmp = File.createTempFile("page", ".tmp", dir)
+          try {
+            FileOutputStream(tmp).use { if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) throw Exception("encode") }
+            if (!tmp.renameTo(target) && !target.exists()) throw Exception("cache")
+          } finally {
+            bitmap.recycle()
+            tmp.delete()
+          }
+        }
+      }
+      Uri.fromFile(target).toString()
+    }
+
     AsyncFunction("render") { fileUri: String, width: Int ->
       val context = appContext.reactContext ?: throw Exception("Android context is not available")
       val source = fileOf(fileUri)
-      val out = File(context.cacheDir, "pdf-pages/${source.name}")
+      val out = File(context.cacheDir, "pdf-pages/${source.name}/redaction")
       out.deleteRecursively()
       out.mkdirs()
       withRenderer(source) { renderer ->

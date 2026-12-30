@@ -10,7 +10,9 @@ import { Button, Group } from '@/components/ui';
 import { showAlert } from '@/components/Dialog';
 import { getDb } from '@/db/client';
 import { dismissDuplicate, dismissedPairs, mergeWarranties } from '@/db/features.ts';
-import { listArchived, listAttachments, listWarranties, type Warranty } from '@/db/repo.ts';
+import { listArchived, listWarranties, type Warranty } from '@/db/repo.ts';
+import { serialSummary } from '@/serialNumbers';
+import { rescheduleReminders } from '@/reminders';
 import { deleteDocuments } from '@/documents';
 import { duplicatePairs, type DuplicatePair } from '@/duplicates';
 import { colors, TYPE, themed, pairWidth, useRoom } from '@/theme';
@@ -26,7 +28,7 @@ export default function Duplicates() {
     void getDb().then(async (db) => {
       const list = [...(await listWarranties(db, 'complete')), ...(await listWarranties(db, 'needs_input')), ...(await listArchived(db))];
       const found = duplicatePairs(list, await dismissedPairs(db));
-      setPairs(await Promise.all(found.map(async (p) => ({ ...p, docs: [(await listAttachments(db, p.a.id)).length, (await listAttachments(db, p.b.id)).length] as [number, number] }))));
+      setPairs(found.map(p => ({ ...p, docs: [p.a.doc_count, p.b.doc_count] })));
     });
   }, []);
   useFocusEffect(reload);
@@ -37,7 +39,9 @@ export default function Duplicates() {
       {
         text: t('dups.merge'), onPress: () => void (async () => {
           try {
-            deleteDocuments(await mergeWarranties(await getDb(), keepW.id, drop.id));
+            const db = await getDb();
+            deleteDocuments(await mergeWarranties(db, keepW.id, drop.id));
+            await rescheduleReminders(db);
           } catch (e) {
             showAlert(t('dups.mergeFailed'), e instanceof Error ? e.message : String(e));
           }
@@ -56,6 +60,7 @@ export default function Duplicates() {
       <Text style={styles.name} numberOfLines={2}>{displayName(t, w)}</Text>
       <Text style={styles.meta}>{w.store_name}</Text>
       <Text style={styles.meta}>{formatDate(w.purchase_date, i18n.language)}</Text>
+      <Text style={styles.meta}>{[w.warranty_months + ' ' + t('upgrade.months'), w.price != null && [w.price, w.currency].join(' '), serialSummary(w)].filter(Boolean).join(' · ')}</Text>
       {w.order_number ? <Text style={styles.meta} numberOfLines={1}>{t('dups.order', { value: w.order_number })}</Text> : null}
       <Text style={styles.meta}>{t('dups.docs', { count: docs })}</Text>
       <Button kind="secondary" title={t('dups.keepThis')} onPress={() => keep(w, other)} accessibilityLabel={`${t('dups.keepThis')}: ${displayName(t, w)}`} />

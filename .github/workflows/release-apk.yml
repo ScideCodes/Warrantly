@@ -1,14 +1,8 @@
-# Release APK: builds the installable APK on GitHub instead of EAS (no build quota), signed with the release key
-# for dev.warrantly.app from the repository secrets. Over-the-air updates stay on (channel "preview", runtime =
-# app version). No Gmail import: that is only in the owner's own build (docs/development.md).
-# The APK is uploaded as a workflow artifact. Pushing a v* tag, or a manual run with "release" ticked, also publishes
-# the GitHub release v<app.json version> with the APK; its text comes from docs/release-notes/<tag>.md.
+# Production Android builds. Only an exact version tag or an explicit manual release may publish.
 name: Release APK
 on:
   push:
-    branches: ['**'] # with tags set, branch pushes need this to still run on workflow edits
-    paths: ['.github/workflows/release-apk.yml'] # not checked for tag pushes
-    tags: ['v*']
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
   workflow_dispatch:
     inputs:
       release:
@@ -20,20 +14,33 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
+      actions: read
       contents: write # publish the release on a tag
     steps:
       - uses: actions/checkout@v4
+      - name: Check release version and Android results
+        if: github.ref_type == 'tag' || inputs.release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./app.json').expo.version")
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            [[ "$GITHUB_REF_NAME" == "v$version" ]]
+          fi
+          bash scripts/check-device.sh "$GITHUB_SHA"
       - name: Free disk space
         run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /opt/hostedtoolcache/CodeQL
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
       - uses: actions/setup-node@v4
-        with: { node-version: '22', cache: npm }
+        with: { node-version: '24', cache: npm }
       - uses: gradle/actions/setup-gradle@v4
       - name: Checks
         run: |
           npm ci
           npm test
+          npm run test:recovery
+          npm run lint
           # Expo writes this git-ignored file on `expo start`; the style types for Reanimated transitions come from it.
           echo '/// <reference types="expo/types" />' > expo-env.d.ts
           npm run typecheck
@@ -62,7 +69,7 @@ jobs:
           name: warrantly-apk
           path: Warrantly-*.apk
       - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/v') || inputs.release
+        if: (github.event_name == 'push' && github.ref_type == 'tag') || inputs.release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

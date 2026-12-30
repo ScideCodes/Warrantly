@@ -44,18 +44,18 @@ export function formatDate(ymd: string, language: string): string {
 }
 
 // One ticket for a warranty everywhere (home, attention list, other covers on the detail screen): name, store and
-// end date, a bar for the time left (full = a year or more), then a perforation and a stub with the days.
+// end date, a bar for the fraction of the full term left, then a perforation and a stub with the days.
 // Colour only backs up what the stub says. `to` overrides where a tap goes (the attention list opens the
 // resolve form directly). `density` compact drops the bar. `selecting` turns a tap into select/deselect.
-export const WarrantyRow = memo(function WarrantyRow({ warranty: w, to, style, density = 'comfortable', selecting, selected, onToggle, onLongPress }: {
-  warranty: Warranty; to?: Href; style?: StyleProp<ViewStyle>; density?: Density;
+export const WarrantyRow = memo(function WarrantyRow({ warranty: w, parts, to, style, density = 'comfortable', selecting, selected, onToggle, onLongPress }: {
+  warranty: Warranty; parts?: number; to?: Href; style?: StyleProp<ViewStyle>; density?: Density;
   selecting?: boolean; selected?: boolean; onToggle?: (id: number) => void; onLongPress?: (id: number) => void;
 }) {
   const styles = useStyles();
   const { t, i18n } = useTranslation();
   const days = daysUntil(w.end_date, todayYmd());
   const tone = urgencyColor(days);
-  const product = displayName(t, w);
+  const product = [parts && parts > 1 ? t('upgrade.parts', { count: parts }) : '', displayName(t, w)].filter(Boolean).join(' · ');
   const left = daysLabel(t, days);
   const date = formatDate(w.end_date, i18n.language);
   const store = w.coverage ? `${w.store_name} · ${t(`coverage.${w.coverage}`)}` : w.store_name;
@@ -90,15 +90,15 @@ export const WarrantyRow = memo(function WarrantyRow({ warranty: w, to, style, d
           <Text style={styles.meta} numberOfLines={compact ? 1 : 2}>{store ? `${store} · ${date}` : date}</Text>
           {!compact && (
             <View style={styles.track}>
-              <View style={[styles.fill, { width: `${days < 0 ? 0 : Math.max(5, Math.min(100, Math.round(days / 3.65)))}%`, backgroundColor: tone }]} />
+              <View style={[styles.fill, { width: `${days < 0 ? 0 : Math.max(5, Math.min(100, Math.round(100 * days / Math.max(1, daysUntil(w.end_date, w.warranty_start_date)))))}%`, backgroundColor: tone }]} />
             </View>
           )}
         </View>
       </View>
       <TearLine vertical />
       <View style={styles.stub}>
-        <Text style={[styles.days, { color: tone }]} numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.3}>{Math.abs(days)}</Text>
-        <Text style={[styles.unit, { color: tone }]} numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.3}>{t(days < 0 ? 'warranty.stubAgo' : 'warranty.stubDays', { count: Math.abs(days) })}</Text>
+        <Text style={[styles.days, { color: tone }]} numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.3}>{days === 0 ? t('upgrade.today') : Math.abs(days)}</Text>
+        <Text style={[styles.unit, { color: tone }]} numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.3}>{days === 0 ? '' : t(days < 0 ? 'warranty.stubAgo' : 'warranty.stubDays', { count: Math.abs(days) })}</Text>
       </View>
     </Row>
   );

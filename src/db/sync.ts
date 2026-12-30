@@ -39,19 +39,34 @@ export async function syncAccount(
   const after = syncStart(account.last_synced_at, account.first_sync_days, now);
 
   const storeRules = await loadStoreRules(db);
+  const finish = (id: string) => db.runAsync('UPDATE sources SET pending_docs=0 WHERE account_id=? AND message_id=?', [account.id, id]);
+  const pending: SyncResult['failed'] = [];
+  if (docs) for (const { message_id, warranty_ids } of await syncedMessages(db, account.id, true)) {
+    try {
+      const msg = await provider.getMessage(message_id);
+      await attachMailDocuments(db, provider, docs, account.id, parseEmail(msg, storeRules), msg, warranty_ids);
+      await finish(message_id);
+    } catch (e) { pending.push({ id: message_id, error: String(e) }); }
+  }
   const { failed } = await fetchAndParse(provider, after, {
     storeRules,
     skip: await knownMessageIds(db, account.id),
     onProgress,
     onResult: async (r, msg) => {
-      const ids = await saveResult(db, account.id, r);
-      if (docs) await attachMailDocuments(db, provider, docs, account.id, r, msg, ids);
+      const needsFiles = !!docs && msg.attachments.length > 0;
+      const ids = await saveResult(db, account.id, r, undefined, needsFiles);
+      if (docs && needsFiles) {
+        try {
+          await attachMailDocuments(db, provider, docs, account.id, r, msg, ids);
+          await finish(msg.id);
+        } catch (e) { pending.push({ id: msg.id, error: String(e) }); }
+      }
     },
   });
   if (!failed.length) await setLastSynced(db, account.id, now.toISOString());
   await matchReturns(db, account.id);
   if (docs && !(await isDocsBackfilled(db, account.id))) await backfillDocuments(db, provider, docs, account.id, storeRules);
-  return failed;
+  return [...failed, ...pending];
 }
 
 // Build step 4: keep a mail's PDFs with its warranty. A purchase mail's PDFs go to the warranties it
