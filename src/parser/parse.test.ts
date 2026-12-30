@@ -10,8 +10,17 @@ const fixtures: { name: string; message: MailMessage; storeRules?: StoreRules; e
 
 for (const f of fixtures) {
   test(f.name, () => {
-    const result = parseEmail(f.message, f.storeRules) as unknown as Record<string, unknown>;
-    for (const [key, value] of Object.entries(f.expect)) assert.deepEqual(result[key], value, key);
+    // These expected calendar dates were recorded in Hungary. Local-day conversion
+    // is checked independently on both sides of UTC below.
+    const tz = process.env.TZ;
+    try {
+      process.env.TZ = 'Europe/Budapest';
+      const result = parseEmail(f.message, f.storeRules) as unknown as Record<string, unknown>;
+      for (const [key, value] of Object.entries(f.expect)) assert.deepEqual(result[key], value, key);
+    } finally {
+      if (tz === undefined) delete process.env.TZ;
+      else process.env.TZ = tz;
+    }
   });
 }
 
@@ -65,6 +74,12 @@ test('the purchase date is the calendar day on the phone, not in UTC', () => {
     // 23:30 UTC is 00:30 the next day in Budapest.
     const msg: MailMessage = { id: 'm', from: 'shop@example.com', to: [], subject: 'Garancia', date: '2026-01-15T23:30:00Z', text: '', attachments: [] };
     assert.equal(parseEmail(msg).purchaseDate, '2026-01-16');
+    const pickup = fixtures.find(f => f.message.date === '2026-11-02T06:01:31Z')!;
+    assert.equal(parseEmail(pickup.message).deliveredDate, '2026-11-02');
+    process.env.TZ = 'America/Los_Angeles';
+    const local = parseEmail(pickup.message);
+    assert.equal(local.deliveredDate, '2026-11-01');
+    assert.equal(local.suggestedStartDate, '2026-11-01');
   } finally {
     if (tz === undefined) delete process.env.TZ;
     else process.env.TZ = tz;

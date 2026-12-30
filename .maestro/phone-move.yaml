@@ -25,3 +25,8 @@ appId: dev.warrantly.app
 - stopApp
 - launchApp
 - extendedWaitUntil: { visible: "Offline kettle.*", timeout: 30000 }
+# A numeric sticker must never resolve to the restored item using the same numeric row ID.
+- openLink: warrantly://warranty/1
+- extendedWaitUntil: { visible: "Old numeric label.*", timeout: 20000 }
+- assertNotVisible: "Offline kettle.*"
+- takeScreenshot: transfer-legacy-sticker

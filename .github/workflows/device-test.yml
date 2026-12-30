@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
-      # This is an unsigned-for-production emulator build. Reuse it for changes
+      # The emulator APK uses a test key. Reuse it for changes
       # confined to the test flows. Release workflows always build separately.
       - id: apk
         run: echo "key=emulator-api34-v1-${{ hashFiles('app.json','app.config.*','index.*','package*.json','*.config.*','tsconfig.json','modules/**','patches/**','assets/**','plugins/**','src/**') }}" >> "$GITHUB_OUTPUT"

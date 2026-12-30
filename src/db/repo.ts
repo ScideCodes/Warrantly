@@ -326,13 +326,14 @@ export async function saveResult(db: Db, accountId: number, r: ParseResult, now 
 }
 
 // One shop order sends several mails naming the same product (order, packing, pickup, review request).
-// Only merge the same order, or matching undated-order identifiers on the exact purchase day.
+// Without an order number two units can have identical day, shop and name.
+// Leave those as separate tickets for the duplicate review screen.
 async function mergeIntoExisting(db: Db, accountId: number, r: ParseResult, product: string): Promise<number | null> {
+  if (!r.orderNumber?.trim()) return null;
   const hit = await db.getFirstAsync<{ id: number }>(
     `SELECT id FROM warranties WHERE account_id = ? AND store_domain = ? AND product_name = ? AND status != 'ignored' AND deleted_at IS NULL
-       AND abs(julianday(purchase_date) - julianday(?)) <= 60
-       AND ((order_number = ? AND ? IS NOT NULL) OR (order_number IS NULL AND ? IS NULL AND purchase_date = ?)) LIMIT 1`,
-    [accountId, r.storeDomain, product, r.purchaseDate, r.orderNumber, r.orderNumber, r.orderNumber, r.purchaseDate],
+       AND abs(julianday(purchase_date) - julianday(?)) <= 60 AND order_number = ? LIMIT 1`,
+    [accountId, r.storeDomain, product, r.purchaseDate, r.orderNumber],
   );
   if (!hit) return null;
   // The earliest mail is closest to the purchase; a confirmed start date is left alone.
@@ -952,7 +953,8 @@ export async function matchReturns(db: Db, accountId: number): Promise<void> {
     const day = r.received_at.slice(0, 10);
     const byOrder = r.order_number ? candidates.filter((w) => w.order_number && normalize(w.order_number) === normalize(r.order_number!)) : [];
     const byProduct = candidates.filter(
-      (w) => w.product_name && products.includes(w.product_name) && w.purchase_date <= day && daysBetween(w.purchase_date, day) <= 60,
+      (w) => !(r.order_number && w.order_number) && w.product_name && products.includes(w.product_name)
+        && w.purchase_date <= day && daysBetween(w.purchase_date, day) <= 60,
     );
     const hits = byOrder.length ? byOrder : byProduct;
     if (!hits.length) continue;

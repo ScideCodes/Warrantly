@@ -38,6 +38,27 @@ async function fresh(t) {
 // orchestration, file naming, serialisation, reminder planning and undo queue come from src/.
 // The crypto adapter runs ordinary AES-GCM on synthetic data, like the repository's Node tests.
 const adapters = {
+  'expo-sqlite': 'export const openDatabaseAsync = async () => globalThis.warrantlyTest.db;',
+  'expo-file-system': `
+    const entries = new Map();
+    const path = (parent, name) => parent ? parent.uri + '/' + name : name;
+    class Entry {
+      constructor(parent,name) {
+        this.uri = path(parent, name);
+        this.name = name;
+        this.parent = parent?.uri;
+      }
+      get exists() {return entries.has(this.uri);}
+      create() {entries.set(this.uri,this);}
+      delete() {entries.delete(this.uri);}
+    }
+    export class Directory extends Entry {
+      list() {return [...entries.values()].filter(x => x.parent === this.uri);}
+      delete() {this.list().forEach(x => x.delete()); super.delete();}
+    }
+    export class File extends Entry {}
+    export const Paths = {cache:new Directory(null,'cache'),document:new Directory(null,'document')};
+    for (const root of Object.values(Paths)) root.create();`,
   'expo-sqlite/kv-store': `export default {
     getItemSync: k => globalThis.warrantlyTest.settings.get(k) ?? null,
     setItemSync: (k,v) => globalThis.warrantlyTest.settings.set(k,v),
@@ -128,6 +149,9 @@ const backup = await load('backup/index.ts');
 const reminders = await load('reminders.ts');
 const calendar = await load('calendarSync.ts');
 const realSettings = await load('settings.ts');
+const realDbClient = await load('db/client.ts');
+const tmpFiles = await load('temporaryFiles.ts');
+const platformDisk = await import('expo-file-system');
 hooks.deregister();
 function world(t,db) {
   const s = {db, secure:new Map(), disk:new Map(), cloud:[], settings:new Map([['backup_account','test@example.org']]), alerts:true, jobs:[], calendar:[]};
@@ -664,4 +688,113 @@ if (process.env.WARRANTLY_DEVICE_FIXTURE === '1') test('Device fixture', async t
   const {text} = await backup.portableBackup(db,'Receipt1234');
   assert.ok(!text.includes('Offline kettle'));
   writeFileSync('fixture-transfer.json',text);
+});
+
+test('Expiry removes stale exports, render caches and review copies while wipe removes fresh temporary files', () => {
+  const {Directory,File,Paths} = platformDisk;
+  const now = 1800000000000;
+  const before = now-86_400_001;
+  function dir(root,name) {const d = new Directory(root,name); d.create(); return d;}
+  function create(f,stamp) {f.create(); f.modificationTime = stamp; return f;}
+  const stale = [create(tmpFiles.temporaryFile('claim.zip'),before),
+    create(new File(Paths.cache,'warrantly-list.csv'),before)];
+  const current = [create(tmpFiles.temporaryFile('move.json'),now)];
+  for (const name of ['pdf-pages','pdf-thumbs','pdf-text','DocumentPicker','Print']) {
+    const d = dir(dir(Paths.cache,name),'nested');
+    stale.push(create(new File(d,'before.jpg'),before));
+    current.push(create(new File(d,'current.jpg'),now));
+  }
+  const docs = dir(Paths.document,'attachments');
+  const actual = create(new File(docs,'real.pdf'),before);
+  stale.push(create(new File(docs,'reviewed-17699999-abc4.pdf'),before));
+  const other = create(new File(Paths.cache,'unrelated.zip'),before);
+  tmpFiles.cleanTemporaryFiles(false,now);
+  assert.ok(stale.every(f => !f.exists));
+  assert.ok(current.every(f => f.exists));
+  tmpFiles.cleanTemporaryFiles(true,now);
+  assert.ok(current.every(f => !f.exists));
+  assert.ok(other.exists && actual.exists);
+});
+
+test('Queries wait for an isolated restore to finish, including rollback, then resume normally', {timeout: 5000}, async t => {
+  const db = nodeDb();
+  t.after(() => db.raw.close());
+  world(t,db);
+  db.withExclusiveTransactionAsync = (task) => db.withTransactionAsync(() => task(db));
+  const client = await realDbClient.getDb();
+  await repo.addManual(client,row);
+  const read = () => client.getFirstAsync('SELECT product_name FROM warranties',[]);
+  for (const rollback of [true,false]) {
+    const entered = Promise.withResolvers();
+    const finish = Promise.withResolvers();
+    const action = client.isolatedTransaction(async tx => {
+      await tx.runAsync('UPDATE warranties SET product_name=?',['New ticket']);
+      entered.resolve();
+      await finish.promise;
+      if (rollback) throw new Error('test failure');
+    });
+    await entered.promise;
+    let readDone = false;
+    const pending = read().then(value => { readDone = true; return value; });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(readDone,false);
+    finish.resolve();
+    if (rollback) await assert.rejects(action,/test failure/);
+    else await action;
+    assert.equal((await pending).product_name,rollback?'Kettle':'New ticket');
+  }
+  assert.equal((await read()).product_name,'New ticket');
+});
+
+test('Duplicate index keeps ordered word matches, any serial and order matches while ignoring replacement chains',async () => {
+  const {duplicatePairs} = await load('duplicates.ts');
+  const item = (id,name,fields={}) => ({...row,id,product_name:name,coverage:null,status:'complete',bundle_id:null,...fields});
+  const items = [item(1,'Bosch 6400'),item(2,'New Bosch Series 6400 silver'),item(3,'Bosch 6400',{replacement_of:1}),
+    item(4,'Bosch 6400',{replacement_of:3}),item(5,'Kettle',{serial_number:'NEW-1234'}),item(6,'Water heater',{serial_number:'NEW1234'}),
+    item(7,'Other',{order_number:'ORDER-890'}),item(8,'Different',{order_number:'ORDER890'})];
+  const matches = (list,dismissed=new Set(),adding=false) => duplicatePairs(list,dismissed,adding).map(p=>p.a.id+':'+p.b.id);
+  assert.deepEqual(matches(items),['1:2','2:3','2:4','5:6','7:8']);
+  assert.deepEqual(matches(items,new Set(['5:6'])),['1:2','2:3','2:4','7:8']);
+  assert.deepEqual(matches([...items,item(-1,'Water heater')],new Set(),true),['-1:6']);
+});
+
+test('Gmail leaves two same-day purchases without order numbers for manual duplicate review',async t => {
+  const {duplicatePairs} = await load('duplicates.ts');
+  const db = await fresh(t);
+  const a = await repo.upsertAccount(db,'user@example.com');
+  const parsed = {...parseEmail(fixture,{}),orderNumber:null};
+  await repo.saveResult(db,a.id,parsed);
+  await repo.saveResult(db,a.id,{...parsed,messageId:'another-order'});
+  const both = await repo.listWarranties(db,'complete');
+  assert.equal(both.length,2);
+  assert.equal(duplicatePairs(both,new Set()).length,1);
+});
+
+test('A return with a conflicting order number cannot prompt removal of the earlier item',async t => {
+  const db = await fresh(t);
+  const a = await repo.upsertAccount(db,'user@example.com');
+  const first = parseEmail(fixture,{});
+  await repo.saveResult(db,a.id,first);
+  await repo.saveResult(db,a.id,{...first,kind:'return',messageId:'other-return',orderNumber:'99999'});
+  await repo.matchReturns(db,a.id);
+  assert.equal((await repo.listReturnPrompts(db)).length,0);
+});
+
+test('Retention stops before removing old backups if the Drive account changed during pagination',async () => {
+  const {uploadAndPrune} = await load('backup/drive.ts');
+  let changed = false;
+  const removed = [];
+  const d = {
+    upload: async () => 'current',
+    download: async () => 'data',
+    list: async () => {
+      changed = true;
+      return Array.from({length:7},(_,i) => ({id:String(i),name:'warrantly-backup-'+i}));
+    },
+    remove: async id => { removed.push(id); },
+  };
+  await assert.rejects(uploadAndPrune(d,'warrantly-backup-new','data',() => {
+    if (changed) throw new Error('account changed');
+  }),/account changed/);
+  assert.deepEqual(removed,[]);
 });

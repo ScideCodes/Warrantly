@@ -82,6 +82,15 @@ Keep your receipts and warranties together, one ticket per product. Warrantly co
 - **Lock:** PIN or fingerprint. While it is on, receipts stay out of screenshots and reminders hide product names.
 - **English and Hungarian.**
 
+## In development for Android 1.4.0
+
+- Review each product on a receipt, give it a serial and coverage period, then save the parts together. Print a single QR label for the whole purchase.
+- Open a saved ticket and choose **Check against the receipt** to compare earlier values and accept individual changes.
+- Preview a redacted copy before sharing. After submitting a claim, keep the case number, evidence list and next follow-up date with the ticket.
+- In Settings, choose a reminder time, check the next alert or **Move to a new phone**. Preview the file count before restoring and open a PDF afterwards.
+
+See [the transfer and recovery guide](docs/phone-move.md) before replacing an existing library. Version 1.4.0 requires a new APK.
+
 ## Install
 
 1. Open the [latest release](https://github.com/ScideCodes/Warrantly/releases/latest) on your phone.
@@ -92,7 +101,7 @@ Small updates arrive inside the app. Bigger ones come as a new APK. Install it o
 
 ## Privacy
 
-- Everything stays on your phone, in the app's own storage.
+- Tickets and receipts stay in app storage unless you enable a backup, export, or share them. Enabled calendar and widget features can also display ticket information outside the app.
 - Backups are encrypted (AES-256-GCM) before they leave the phone. Only you have the password.
 - The app works offline, including receipt scanning.
 
@@ -102,7 +111,7 @@ Read the [privacy policy](docs/privacy.md).
 
 React Native 0.88, Expo SDK 58, Expo Router, TypeScript and on-device SQLite. A small Kotlin module in `modules/pdf-pages` draws PDF pages, reads text with ML Kit and talks to Gemini Nano.
 
-Needs **Node.js 22.18+**.
+Use **Node.js 24** to match CI.
 
 ```sh
 npm ci
@@ -110,6 +119,7 @@ npm start
 npm run typecheck
 npm run lint
 npm test
+npm run test:recovery
 ```
 
 Native modules need a development build (`npx eas-cli@latest build --platform android --profile preview`). See [development](docs/development.md) and [releasing](docs/releasing.md).

@@ -319,6 +319,21 @@ test('syncStart: last sync, chosen range, all mail, or the 24-month default', ()
   assert.equal(syncStart(null, null, now)?.toISOString().slice(0, 7), '2024-11');
 });
 
+test('first Gmail sync covers all selected hours across DST and clamps leap-day lookbacks', () => {
+  const prior = process.env.TZ;
+  try {
+    process.env.TZ = 'America/Los_Angeles';
+    for (const time of ['2026-03-16T10:00:00Z','2026-11-11T10:00:00Z']) {
+      const now = new Date(time);
+      assert.equal(now.getTime() - syncStart(null,14,now)!.getTime(),14*86_400_000);
+    }
+    assert.equal(syncStart(null,null,new Date('2024-02-29T23:15:00Z'))?.toISOString(),'2022-02-28T23:15:00.000Z');
+  } finally {
+    if (prior === undefined) delete process.env.TZ;
+    else process.env.TZ = prior;
+  }
+});
+
 test('resolving attention items: apply a length to the store, move to the next, find the source mail', async () => {
   const db = nodeDb();
   await migrate(db);

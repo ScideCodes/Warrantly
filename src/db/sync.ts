@@ -19,8 +19,13 @@ export function syncStart(lastSynced: string | null, firstSyncDays: number | nul
   if (lastSynced) return new Date(lastSynced);
   if (firstSyncDays === 0) return null;
   const start = new Date(now);
-  if (firstSyncDays === null) start.setMonth(start.getMonth() - DEFAULT_FIRST_SYNC_MONTHS);
-  else start.setDate(start.getDate() - firstSyncDays);
+  // Gmail takes an absolute Unix time. A local clock change must not shorten a selected day range.
+  if (firstSyncDays === null) {
+    const day = start.getUTCDate();
+    start.setUTCMonth(start.getUTCMonth() - DEFAULT_FIRST_SYNC_MONTHS, 1);
+    const last = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0)).getUTCDate();
+    start.setUTCDate(Math.min(day, last));
+  } else start.setUTCDate(start.getUTCDate() - firstSyncDays);
   return start;
 }
 

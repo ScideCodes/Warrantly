@@ -19,7 +19,27 @@ adb shell content call --uri content://media --method scan_volume --arg external
 sleep 5
 
 export MAESTRO_CLI_NO_ANALYTICS=1
-flow() { (cd out && maestro test --format junit --output "$1.xml" --debug-output "debug-$1" --test-output-dir "tests-$1" "../.maestro/$1.yaml" > "$1.log" 2>&1); result $? "$1"; tail -5 "out/$1.log"; adb exec-out screencap -p > "out/end-$1.png"; }
+flow() {
+  local name=$1 status
+  (cd out && maestro test --format junit --output "$name.xml" --debug-output "debug-$name" \
+    --test-output-dir "tests-$name" "../.maestro/$name.yaml" > "$name.log" 2>&1)
+  status=$?
+  result "$status" "$name"
+  tail -12 "out/$name.log"
+  adb exec-out screencap -p > "out/end-$name.png"
+  if [[ "$status" != 0 ]]; then
+    # Disposable test emulator with synthetic data. Capture visible controls to diagnose stale selectors.
+    adb shell uiautomator dump /sdcard/warrantly-state.xml >/dev/null 2>&1 &&
+      adb pull /sdcard/warrantly-state.xml "out/$name-state.xml" >/dev/null 2>&1 &&
+      python3 - "out/$name-state.xml" <<'PY_DUMP'
+import sys, xml.etree.ElementTree as ET
+for node in ET.parse(sys.argv[1]).iter('node'):
+    labels = [node.get(k) for k in ('resource-id','content-desc','text') if node.get(k)]
+    if labels and node.get('password') != 'true':
+        print(' '.join(labels)[:150], node.get('bounds'))
+PY_DUMP
+  fi
+}
 
 adb shell mkdir -p /sdcard/Download/WarrantlyExports
 if selected documents; then

@@ -26,6 +26,7 @@ export default function Restore() {
   const local = useLocalSearchParams<{ file?: string }>().file === '1';
   const [points, setPoints] = useState<{ id: string; createdTime: string }[]>([]);
   const [source, setSource] = useState<RecoverySource | null>(null);
+  const [account, setAccount] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const [message, setMessage] = useState('');
@@ -39,6 +40,7 @@ export default function Restore() {
     let active = true;
     listBackups().then(items => {
       if (!active) return;
+      setAccount(getSetting('backup_account'));
       setPoints(items);
       if (!items.length) setMessage(t('restore.none'));
     }).catch(e => { if (active) setMessage(String(e)); }).finally(() => { if (active) setBusy(false); });
@@ -68,6 +70,7 @@ export default function Restore() {
     setMessage('');
     try {
       const db = await getDb();
+      if (!local && (!account || getSetting('backup_account') !== account)) throw new Error(t('upgrade.accountChanged'));
       const missing = await restoreBackup(db, source, password || null, setStep, { inspect, partial, counts: setCounts });
       if (inspect || (missing && !partial)) return;
       clearRecent();
@@ -93,7 +96,7 @@ export default function Restore() {
   }
   return <Page title={t('restore.title')} contentContainerStyle={styles.content}>
     {!done && (local ? <Button title={t('upgrade.fromFile')} disabled={busy} onPress={() => void pick()} /> : <>
-      <Text style={styles.body}>{getSetting('backup_account')}</Text>
+      <Text style={styles.body}>{account}</Text>
       {points.map(point => {
         const date = new Date(point.createdTime).toLocaleString(i18n.language);
         return <Button key={point.id} disabled={busy} kind={source === point.id ? undefined : 'secondary'} title={date} onPress={() => select(point.id, date)} />;

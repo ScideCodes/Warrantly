@@ -80,12 +80,17 @@ export function driveClient(getToken: () => Promise<string>, fetchFn: typeof fet
 export const BACKUP_PREFIX = 'warrantly-backup-';
 
 // Upload a new backup and keep only the newest few backups. Document files in the folder are left alone.
-export async function uploadAndPrune(drive: ReturnType<typeof driveClient>, name: string, text: string): Promise<void> {
+export async function uploadAndPrune(drive: ReturnType<typeof driveClient>, name: string, text: string, checkAccount: () => void = () => {}): Promise<void> {
+  checkAccount();
   const id = await drive.upload(name, text);
+  checkAccount();
   if (await drive.download(id) !== text) throw new Error('Backup read-back failed');
   // Best effort: the new backup is safe on Drive; old ones are pruned again next time.
-  await (async () => {
-    const backups = (await drive.list()).filter((f) => f.name.startsWith(BACKUP_PREFIX));
-    for (const old of backups.slice(KEEP)) await drive.remove(old.id);
-  })().catch(() => {});
+  checkAccount();
+  const backups = (await drive.list().catch(() => [])).filter((f) => f.name.startsWith(BACKUP_PREFIX));
+  for (const old of backups.slice(KEEP)) {
+    checkAccount();
+    await drive.remove(old.id).catch(() => {});
+  }
+  checkAccount();
 }

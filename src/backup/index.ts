@@ -59,6 +59,7 @@ export function runBackup(db: Db, interactive: boolean, now = new Date(), onStep
       onStep?.({ step: 'drive' });
       if (!(await ensureDriveAccess(interactive))) throw new Error(i18n.t('backupErrors.driveNeeded'));
       const account = getSetting('backup_account');
+      if (!account) throw new Error(i18n.t('backupErrors.driveNeeded'));
       const key = fromBase64(stored.key);
       onStep?.({ step: 'read' });
       const changes = await changeCount(db);
@@ -104,7 +105,7 @@ export function runBackup(db: Db, interactive: boolean, now = new Date(), onStep
       data.inventory = inventory;
       checkAccount();
       onStep?.({ step: 'save' });
-      await uploadAndPrune(d, `${BACKUP_PREFIX}${now.toISOString().replace(/[:.]/g, '-')}.json`, await seal(aead, key, stored.kdf, data));
+      await uploadAndPrune(d, `${BACKUP_PREFIX}${now.toISOString().replace(/[:.]/g, '-')}.json`, await seal(aead, key, stored.kdf, data), checkAccount);
       checkAccount();
       await db.withTransactionAsync(() => markBackedUp(db, changes, paths));
       setSetting('verified_account', account ?? '');
@@ -312,7 +313,11 @@ export function restoreBackup(db: Db, source: RecoverySource, password: string |
 // Encrypted with the backup key (so a backup password must exist), kept on the phone, and also uploaded
 // when automatic backup is on. Then the account's warranties are removed. Manual entries stay.
 // Also removes Warrantly's access at Google; resolves how that went (see revokeGoogleAccess).
-export async function disconnectAccount(db: Db, account: Account, now = new Date()): Promise<RevokeResult> {
+export function disconnectAccount(db: Db, account: Account, now = new Date()): Promise<RevokeResult> {
+  return exclusive(() => disconnect(db, account, now));
+}
+
+async function disconnect(db: Db, account: Account, now: Date): Promise<RevokeResult> {
   const stored = storedKey();
   if (!stored) throw new Error(i18n.t('backupErrors.noPassword'));
   const rows = await dumpAccount(db, account.id);
@@ -337,7 +342,11 @@ export async function disconnectBackupDate(db: Db, email: string): Promise<strin
   return (await getDisconnectBackup(db, email))?.created_at ?? null;
 }
 
-export async function restoreDisconnected(db: Db, account: Account): Promise<void> {
+export function restoreDisconnected(db: Db, account: Account): Promise<void> {
+  return exclusive(() => reconnect(db, account));
+}
+
+async function reconnect(db: Db, account: Account): Promise<void> {
   const saved = await getDisconnectBackup(db, account.email);
   const stored = storedKey();
   if (!saved || !stored) throw new Error(i18n.t('backupErrors.noAccountBackup'));

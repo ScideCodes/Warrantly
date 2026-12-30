@@ -12,6 +12,11 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run test:recovery
+      - name: Check dates across daylight-saving boundaries
+        run: |
+          for zone in Europe/Budapest America/Los_Angeles Asia/Tokyo; do
+            TZ="$zone" node --test src/db/repo.test.ts src/parser/parse.test.ts src/warranty.test.ts
+          done
       - run: npm run lint
       - run: |
           echo '/// <reference types="expo/types" />' > expo-env.d.ts
