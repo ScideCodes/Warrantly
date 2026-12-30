@@ -18,14 +18,21 @@ appId: dev.warrantly.app
 - takeScreenshot: L3-after-reminder-day
 - assertNotVisible: "Enter your PIN"
 - scrollUntilVisible: { element: "Expiry reminders", direction: UP, timeout: 6000, optional: true }
-- scrollUntilVisible: { element: "Expiry reminders" }
+- scrollUntilVisible: { element: { id: "expiry-alerts-on" }, centerElement: true }
 - waitForAnimationToEnd
-- tapOn: { text: "Expiry reminders", index: 0 }
+- tapOn: { id: "expiry-alerts-on" }
+- assertVisible: { id: "expiry-alerts-off" }
 - takeScreenshot: L4-after-reminders-toggle
 - assertNotVisible: "Enter your PIN"
 - scrollUntilVisible: { element: "Names on widget", direction: UP, timeout: 6000, optional: true }
-- scrollUntilVisible: { element: "Names on widget" }
-- tapOn: "Names on widget"
+- scrollUntilVisible: { element: { id: "widget-names-(on|off)" }, centerElement: true }
+- runFlow:
+    when: { visible: { id: "widget-names-off" } }
+    commands:
+      - tapOn: { id: "widget-names-off" }
+      - assertVisible: { id: "widget-names-on" }
+- tapOn: { id: "widget-names-on" }
+- assertVisible: { id: "widget-names-off" }
 - takeScreenshot: L5-after-widget-toggle
 - assertNotVisible: "Enter your PIN"
 - back

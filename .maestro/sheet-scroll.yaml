@@ -15,12 +15,12 @@ appId: dev.warrantly.app
 - tapOn: "Filter"
 - assertVisible: { id: "sheet-close" }
 - scrollUntilVisible: { element: "All warranties.*" }
-- assertNotVisible: "Zeta Appliances.*"
+- assertNotVisible: "Zeta Appliances and Home Electronics Outlet, Budapest Central(, 1)?"
 - takeScreenshot: sheet-overflow-top
-- scrollUntilVisible: { element: "Zeta Appliances.*", timeout: 20000 }
+- scrollUntilVisible: { element: "Zeta Appliances and Home Electronics Outlet, Budapest Central(, 1)?", timeout: 25000, centerElement: true }
 - assertVisible: { id: "sheet-close" }
 - takeScreenshot: sheet-overflow-scrolled
-- tapOn: "Zeta Appliances.*"
+- tapOn: "Zeta Appliances and Home Electronics Outlet, Budapest Central(, 1)?"
 - extendedWaitUntil: { visible: "Long store item.*", timeout: 20000 }
 - assertNotVisible: "Sheet item 02.*"
 - assertNotVisible: "Sheet item 01.*"

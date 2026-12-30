@@ -38,5 +38,8 @@ appId: dev.warrantly.app
 - takeScreenshot: form-copy-loaded
 - scrollUntilVisible: { element: "Save ticket" }
 - tapOn: "Save ticket"
-- scrollUntilVisible: { element: "Other warranties for this purchase", timeout: 20000 }
+- extendedWaitUntil: { visible: { id: "ticket-actions" }, timeout: 20000 }
+# Returning to a scrolled ticket preserves its previous position.
+- scrollUntilVisible: { element: "Other warranties for this purchase", direction: UP, optional: true, timeout: 7500 }
+- scrollUntilVisible: { element: "Other warranties for this purchase", centerElement: true, timeout: 20000 }
 - takeScreenshot: form-copy-saved

@@ -173,7 +173,10 @@ export default function Settings() {
 
   async function toggleCalendar(on: boolean) {
     if (on && !(await enableCalendarSync())) { showAlert(t('calendarSync.denied')); return; }
-    if (!on) await disableCalendarSync();
+    if (!on) {
+      try { await disableCalendarSync(); }
+      catch { showAlert(t('upgrade.calendarRetry')); return; }
+    }
     setCalendarOn(on);
     await rescheduleReminders(await getDb()); // also writes the calendar
   }
@@ -375,7 +378,7 @@ export default function Settings() {
 
   // The reference's settings rows (`.settings-group`): a 29dp colour tile with a white glyph, the label, then a
   // switch, a value or a chevron. Separators start at 59, after the tile.
-  const row = (icon: Icon, tint: string, label: string, hint: string | null, value: boolean, onChange: (v: boolean) => void) => (
+  const row = (icon: Icon, tint: string, label: string, hint: string | null, value: boolean, onChange: (v: boolean) => void, testID?: string) => (
     <Row key={label} iconInset style={narrowRows ? styles.block : styles.row}>
       {narrowRows ? <>
         <View style={styles.blockHead}>
@@ -384,7 +387,7 @@ export default function Settings() {
         </View>
         <View style={styles.switchDetail}>
           {hint && <Text style={[styles.hint, styles.rowText]}>{hint}</Text>}
-          <Switch value={value} onValueChange={onChange} accessibilityLabel={label} />
+          <Switch testID={testID && `${testID}-${value ? 'on' : 'off'}`} value={value} onValueChange={onChange} accessibilityLabel={label} />
         </View>
       </> : <>
         <IconTile name={icon} color={tint} />
@@ -392,7 +395,7 @@ export default function Settings() {
           <Text style={styles.label} {...ONE_LINE}>{label}</Text>
           {hint && <Text style={styles.hint}>{hint}</Text>}
         </View>
-        <Switch value={value} onValueChange={onChange} accessibilityLabel={label} />
+        <Switch testID={testID && `${testID}-${value ? 'on' : 'off'}`} value={value} onValueChange={onChange} accessibilityLabel={label} />
       </>}
     </Row>
   );
@@ -506,7 +509,7 @@ export default function Settings() {
       {section(
         t('settings.remindersSection'),
         <>
-          {row('notifications-outline', TILE.red, t('settings.reminders'), null, reminders, toggleReminders)}
+          {row('notifications-outline', TILE.red, t('settings.reminders'), null, reminders, toggleReminders, 'expiry-alerts')}
           {link('time-outline', TILE.blue, t('settings.reminderTime'), () => pickTime({ value: time, onPick: value => {
             setReminderTime(value);
             setTime(value);
@@ -572,8 +575,8 @@ export default function Settings() {
           {/* eslint-disable-next-line react-hooks/refs -- the ref is read only when the row is tapped */}
           {lock && link('keypad-outline', TILE.grey, t('settings.changePin'), openPin)}
           {/* Also shown while on without a fingerprint enrolled, so it can be switched off. */}
-          {lock && (canBiometric || biometric) && row('finger-print-outline', TILE.red, t('settings.biometric'), null, biometric, toggleBiometric)}
-          {Platform.OS === 'android' && row('apps-outline', TILE.indigo, t('settings.widgetNames'), null, widgetNames, toggleWidgetNames)}
+          {lock && (canBiometric || biometric) && row('finger-print-outline', TILE.red, t('settings.biometric'), null, biometric, toggleBiometric, 'unlock-biometric')}
+          {Platform.OS === 'android' && row('apps-outline', TILE.indigo, t('settings.widgetNames'), null, widgetNames, toggleWidgetNames, 'widget-names')}
           {link('time-outline', TILE.grey, t('recent.clear'), () => { forgetRecent(); showAlert(t('recent.cleared')); })}
         </>,
       )}

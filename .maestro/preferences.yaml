@@ -1,0 +1,109 @@
+appId: dev.warrantly.app
+---
+- runFlow: fresh.yaml
+- runFlow: { file: create-ticket.yaml, env: { PRODUCT: "Philips HD9350", STORE: "MediaMarkt" } }
+- tapOn: { id: "save-ticket" }
+- extendedWaitUntil: { visible: "Philips HD9350.*", timeout: 20000 }
+# Settings: #16 language, #15 reminders, #11 import, #5 #12 export, #17 #13 #19 help/privacy/what's new, #20 rate
+- extendedWaitUntil: { visible: "Search warranties", timeout: 20000 }
+- assertVisible: ".*Philips HD9350.*"
+- tapOn: { id: "tab-settings" }
+- extendedWaitUntil: { visible: "Settings", timeout: 20000 }
+- scrollUntilVisible: { element: "Magyar", direction: UP, timeout: 6000, optional: true }
+- scrollUntilVisible: { element: "Magyar" }
+- tapOn: "Magyar"
+- assertVisible: "Beállítások"
+- takeScreenshot: 13-hungarian
+- tapOn: { id: "choice-en" }
+- assertVisible: "Settings"
+- scrollUntilVisible: { element: { id: "alert-schedule" }, direction: UP, centerElement: true }
+- tapOn: { id: "alert-schedule" }
+- scrollUntilVisible: { element: "60 days before" }
+- tapOn: "60 days before"
+- tapOn: { id: "sheet-close" }
+- scrollUntilVisible: { element: { id: "alert-time" }, direction: UP, centerElement: true }
+- tapOn: { id: "alert-time" }
+- tapOn: "Done"
+- takeScreenshot: 14-reminders
+- scrollUntilVisible: { element: "Open a shared list", direction: UP, timeout: 6000, optional: true }
+- scrollUntilVisible: { element: "Open a shared list" }
+- waitForAnimationToEnd
+- tapOn: "Open a shared list"
+- runFlow: { file: pick-file.yaml, env: { FILE: fixture-shared.json } }
+- extendedWaitUntil: { visible: "1 warranty added\\.", timeout: 30000 }
+- takeScreenshot: 15-imported
+- tapOn: "OK"
+- scrollUntilVisible: { element: "Save list as PDF", direction: UP, timeout: 6000, optional: true }
+- scrollUntilVisible: { element: "Save list as PDF" }
+- waitForAnimationToEnd
+- tapOn: "Save list as PDF"
+- extendedWaitUntil: { visible: ".*(Share|Sharing|Nearby|Bluetooth|Drive|Gmail|Messages|Copy).*", timeout: 30000 }
+- takeScreenshot: 16-share-pdf
+- back
+- scrollUntilVisible: { element: "Save list as spreadsheet", direction: UP, timeout: 6000, optional: true }
+- scrollUntilVisible: { element: "Save list as spreadsheet" }
+- waitForAnimationToEnd
+- tapOn: "Save list as spreadsheet"
+- extendedWaitUntil: { visible: ".*(Share|Sharing|Nearby|Bluetooth|Drive|Gmail|Messages|Copy).*", timeout: 30000 }
+- takeScreenshot: 17-share-csv
+- back
+- scrollUntilVisible: { element: { id: "export-records" }, direction: UP, timeout: 6000, optional: true }
+- scrollUntilVisible: { element: { id: "export-records" } }
+- waitForAnimationToEnd
+- tapOn: { id: "export-records" }
+- extendedWaitUntil: { visible: ".*(Share|Sharing|Nearby|Bluetooth|Drive|Gmail|Messages|Copy).*", timeout: 30000 }
+- back
+- scrollUntilVisible: { element: "Help and feedback", direction: UP , optional: true, timeout: 8000 }
+- scrollUntilVisible: { element: "Help and feedback" }
+- waitForAnimationToEnd
+- tapOn: "Help and feedback"
+- tapOn: "How do I add a purchase\\?"
+- assertVisible: "Tap Add to enter.*"
+- takeScreenshot: 18-help
+- scrollUntilVisible: { element: "Privacy policy", direction: UP, timeout: 6000, optional: true }
+- scrollUntilVisible: { element: "Privacy policy" }
+- waitForAnimationToEnd
+- tapOn: "Privacy policy"
+- scrollUntilVisible: { element: ".*visible Warrantly Backups.*", direction: UP, timeout: 6000, optional: true }
+- scrollUntilVisible: { element: ".*visible Warrantly Backups.*" }
+- waitForAnimationToEnd
+- takeScreenshot: 19-privacy
+- back
+- scrollUntilVisible: { element: "What's new", direction: UP, timeout: 6000, optional: true }
+- scrollUntilVisible: { element: "What's new" }
+- waitForAnimationToEnd
+- tapOn: "What's new"
+- assertVisible: "Check receipts before a restore.*"
+- tapOn: "Got it"
+- back
+- scrollUntilVisible: { element: "Rate Warrantly", direction: UP , optional: true, timeout: 8000 }
+- scrollUntilVisible: { element: "Rate Warrantly" }
+- waitForAnimationToEnd
+- tapOn: "Rate Warrantly"
+- runFlow:
+    when: { notVisible: "Rate Warrantly" }
+    commands:
+      - back
+- extendedWaitUntil: { visible: "Rate Warrantly", timeout: 20000 }
+
+# #14 dark mode: the palette changes in place
+- scrollUntilVisible: { element: "Dark", direction: UP , optional: true, timeout: 8000 }
+- scrollUntilVisible: { element: "Dark" }
+- waitForAnimationToEnd
+- tapOn: "Dark"
+- tapOn: { id: "tab-list" }
+- extendedWaitUntil: { visible: "Search warranties", timeout: 90000 }
+- assertVisible: ".*Shared Kettle.*"
+- takeScreenshot: 20-dark-home
+- tapOn: "Philips HD9350.*"
+- extendedWaitUntil: { visible: "Ticket", timeout: 20000 }
+- takeScreenshot: 21-dark-detail
+- back
+- tapOn: { id: "tab-settings" }
+- takeScreenshot: 22-dark-settings
+- scrollUntilVisible: { element: "Light", direction: UP , optional: true, timeout: 8000 }
+- scrollUntilVisible: { element: "Light" }
+- waitForAnimationToEnd
+- tapOn: "Light"
+- tapOn: { id: "tab-list" }
+- extendedWaitUntil: { visible: "Search warranties", timeout: 90000 }

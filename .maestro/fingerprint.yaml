@@ -5,17 +5,20 @@ appId: dev.warrantly.app
 - runFlow: setup-pin.yaml
 - launchApp: { stopApp: true }
 - extendedWaitUntil: { visible: "Enter your PIN", timeout: 60000 }
+- assertNotVisible: "Search warranties"
+- assertNotVisible: { id: "tab-settings" }
 - tapOn: { id: "pin-key-1" }
 - tapOn: { id: "pin-key-2" }
 - tapOn: { id: "pin-key-3" }
 - tapOn: { id: "pin-key-4" }
 - extendedWaitUntil: { visible: "Search warranties", timeout: 30000 }
-- tapOn: "Settings"
+- tapOn: { id: "tab-settings" }
 - scrollUntilVisible: { element: "Fingerprint or face", direction: UP, timeout: 6000, optional: true }
-- scrollUntilVisible: { element: "Fingerprint or face" }
+- scrollUntilVisible: { element: { id: "unlock-biometric-off" }, centerElement: true }
 - waitForAnimationToEnd
-- tapOn: "Fingerprint or face"
+- tapOn: { id: "unlock-biometric-off" }
 - takeScreenshot: F1-turning-on
+- extendedWaitUntil: { visible: { id: "unlock-biometric-on" }, timeout: 30000 }
 - extendedWaitUntil: { notVisible: "Unlock Warrantly", timeout: 30000 }
 - takeScreenshot: F2-turned-on
 # Cold start: the prompt must open by itself and stay until the finger unlocks, with no PIN typed.

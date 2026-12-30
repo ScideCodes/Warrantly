@@ -268,7 +268,7 @@ export function Input({ style, inSheet, ...props }: TextInputProps & { inSheet?:
 export const inputStyle = (): TextStyle => ({ minHeight: 48, paddingVertical: 9, paddingHorizontal: 14, borderRadius: FIELD_RADIUS, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.card, color: colors.ink, ...TYPE.body });
 
 // iOS 27 switch: 64 x 28 track, 38 x 24 white knob 2dp in, 22dp travel on the spring; drawn in a 44dp hit area.
-export function Switch({ value, onValueChange, accessibilityLabel, disabled }: { value: boolean; onValueChange: (v: boolean) => void; accessibilityLabel?: string; disabled?: boolean }) {
+export function Switch({ value, onValueChange, accessibilityLabel, disabled, testID }: { testID?: string; value: boolean; onValueChange: (v: boolean) => void; accessibilityLabel?: string; disabled?: boolean }) {
   const styles = useStyles();
   const knob = useState(() => new Animated.Value(value ? 1 : 0))[0];
   const track = useState(() => new Animated.Value(value ? 1 : 0))[0];
@@ -283,6 +283,7 @@ export function Switch({ value, onValueChange, accessibilityLabel, disabled }: {
   }, [value, knob, track]);
   return (
     <Pressable
+      testID={testID}
       onPress={() => onValueChange(!value)}
       disabled={disabled}
       style={[styles.switchHit, disabled && styles.disabled]}

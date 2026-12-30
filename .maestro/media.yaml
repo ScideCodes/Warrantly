@@ -1,0 +1,80 @@
+appId: dev.warrantly.app
+---
+- runFlow: fresh.yaml
+- runFlow: { file: create-ticket.yaml, env: { PRODUCT: "Philips HD9350", STORE: "MediaMarkt" } }
+- tapOn: { id: "save-ticket" }
+- extendedWaitUntil: { visible: "Philips HD9350.*", timeout: 20000 }
+- tapOn: "Philips HD9350.*"
+- extendedWaitUntil: { visible: { id: "ticket-actions" }, timeout: 20000 }
+# #2 several documents, and the PDF viewer
+- scrollUntilVisible: { element: "Add document", direction: UP, optional: true, timeout: 5000 }
+- scrollUntilVisible: { element: "Add document" }
+- waitForAnimationToEnd
+- tapOn: "Add document"
+- tapOn: "Attach a photo or PDF"
+- runFlow: { file: pick-file.yaml, env: { FILE: fixture-invoice.pdf } }
+- scrollUntilVisible: { element: "View: .*", timeout: 30000, direction: UP, optional: true }
+- scrollUntilVisible: { element: "View: .*", timeout: 30000 }
+- scrollUntilVisible: { element: "Add document", direction: UP, optional: true, timeout: 5000 }
+- scrollUntilVisible: { element: "Add document" }
+- waitForAnimationToEnd
+- tapOn: "Add document"
+- tapOn: "Attach a photo or PDF"
+- runFlow: { file: pick-file.yaml, env: { FILE: fixture-invoice.pdf } }
+- scrollUntilVisible: { element: "Philips HD9350 \\(2\\)\\.pdf", timeout: 30000, direction: UP, optional: true }
+- scrollUntilVisible: { element: "Philips HD9350 \\(2\\)\\.pdf", timeout: 30000 }
+- scrollUntilVisible: { element: "Philips HD9350\\.pdf", direction: UP }
+- waitForAnimationToEnd
+- takeScreenshot: 06-two-documents
+- tapOn: "View: Philips HD9350\\.pdf"
+- extendedWaitUntil: { visible: "100%", timeout: 30000 }
+- assertVisible: "Save"
+- assertVisible: "Share"
+- takeScreenshot: 07-viewer
+- tapOn: "Zoom in"
+- assertVisible: "200%"
+- takeScreenshot: 08-viewer-zoom
+- back
+
+# #8 product photo from the gallery
+- scrollUntilVisible: { element: "Product photo", direction: UP }
+- waitForAnimationToEnd
+- tapOn: "Product photo"
+- tapOn: "Choose from gallery"
+- extendedWaitUntil: { visible: ".*(Photos|Albums|Photo taken).*", timeout: 30000 }
+- takeScreenshot: 09-photo-picker
+- tapOn: { text: "Photo taken.*", index: 0 }
+- extendedWaitUntil: { visible: ".*(Crop|CROP|Done|DONE).*", timeout: 20000, optional: true }
+- takeScreenshot: 10-crop
+- tapOn: { text: "Crop|CROP|Done|DONE", optional: true }
+- waitForAnimationToEnd
+- takeScreenshot: 11-photo
+
+# Test reminder arrives as a notification
+- tapOn: "More actions"
+- scrollUntilVisible: { element: "Send a test reminder in 5 seconds" }
+- tapOn: "Send a test reminder in 5 seconds"
+- extendedWaitUntil: { visible: "never-shown-wait-8s", timeout: 8000, optional: true }
+- swipe: { start: "50%, 1%", end: "50%, 80%" }
+- extendedWaitUntil: { visible: ".*days left on the warranty", timeout: 20000, optional: true }
+- runFlow:
+    when: { notVisible: ".*days left on the warranty" }
+    commands:
+      - back
+      - swipe: { start: "50%, 1%", end: "50%, 80%" }
+- extendedWaitUntil: { visible: ".*days left on the warranty", timeout: 20000 }
+- takeScreenshot: 12-notification
+# Close the notification shade, then go back to the list. The shade sometimes needs one Back and sometimes
+# two, so each extra Back only happens while its screen is still showing (a Back on the list closes the app).
+- back
+- runFlow:
+    when: { visible: ".*days left on the warranty" }
+    commands:
+      - back
+- waitForAnimationToEnd
+- runFlow:
+    when: { visible: { id: "ticket-actions" } }
+    commands:
+      - back
+- extendedWaitUntil: { visible: "Search warranties", timeout: 20000 }
+- assertVisible: "Philips HD9350.*"

@@ -6,7 +6,7 @@ APP=dev.warrantly.app
 result() { if [ "$1" = 0 ]; then echo "PASS $2"; else echo "FAIL $2"; FAILED=1; fi; }
 FAILED=0
 SUITE=${SUITE:-all}
-case "$SUITE" in all|documents|library|sharing|recovery|lock) ;; *) echo "Unknown suite $SUITE"; exit 1 ;; esac
+case "$SUITE" in all|documents|accessibility|library|media|preferences|sharing|recovery|lock) ;; *) echo "Unknown suite $SUITE"; exit 1 ;; esac
 selected() { [[ "$SUITE" == all || "$SUITE" == "$1" ]]; }
 adb install -r -g app.apk || exit 1
 adb logcat -c
@@ -54,6 +54,9 @@ assert source.startswith(b'%PDF-')
 assert all(p.read_bytes() == source for p in exports), 'Exported bytes differ from the imported PDF'
 PY
 result $? "saved-pdfs-match-source"
+fi
+
+if selected accessibility; then
 adb shell wm size 720x1600
 adb shell wm density 320
 adb shell settings put system font_scale 1.6
@@ -66,10 +69,13 @@ fi
 
 if selected library; then
   flow main
+  flow form-source
 fi
 
+if selected media; then flow media; fi
+if selected preferences; then flow preferences; fi
+
 if selected sharing; then
-flow form-source
 
 # Share into Warrantly (#3), the way a person does it: Files app, long-press the PDF, Share, Warrantly.
 flow fresh
@@ -107,11 +113,11 @@ adb shell dumpsys fingerprint > out/fingerprint.txt 2>&1
 flow fingerprint
 kill $TOUCH
 fi
-grep "fingerprint prompt closed" out/applog.txt out/logcat.txt 2>/dev/null | head
 adb logcat -d -b crash > out/crash.txt
 adb logcat -d > out/logcat.txt
+grep "fingerprint prompt closed" out/applog.txt out/logcat.txt 2>/dev/null | head
 cp -r ~/.maestro/tests out/maestro-tests 2>/dev/null
-find "$PWD" "$HOME/.maestro" -name '*.png' -newer app.apk -not -path '*/out/*' -exec cp {} out/ \; 2>/dev/null
+find "$HOME/.maestro" -name '*.png' -newer app.apk -not -path '*/out/*' -exec cp {} out/ \; 2>/dev/null
 ls -R out | head -80
 grep -q "$APP" out/crash.txt; [ $? = 0 ] && { echo "FAIL app crashed (see crash.txt)"; FAILED=1; } || echo "PASS no crashes"
 exit $FAILED

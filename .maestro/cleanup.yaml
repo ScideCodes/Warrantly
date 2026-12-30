@@ -11,7 +11,7 @@ appId: dev.warrantly.app
 - scrollUntilVisible: { element: { id: "welcome-continue" } }
 - tapOn: { id: "welcome-continue" }
 - tapOn: { id: "welcome-later" }
-- extendedWaitUntil: { visible: { id: "ticket-search" }, timeout: 30000 }
+- extendedWaitUntil: { visible: "Search warranties", timeout: 30000 }
 - assertNotVisible: "Review kettle.*"
 - assertVisible: "No warranties yet"
 - takeScreenshot: 26-after-delete

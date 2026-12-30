@@ -140,7 +140,7 @@ export function LockScreen({ onUnlock }: { onUnlock: () => void }) {
   }
 
   return (
-    <View style={styles.screen}>
+    <View style={styles.screen} accessibilityViewIsModal>
       <PinLayout
         icon="shield-checkmark"
         title={t('lock.title')}

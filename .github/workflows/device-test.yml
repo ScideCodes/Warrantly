@@ -57,7 +57,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [documents, library, sharing, recovery, lock]
+        suite: [documents, accessibility, library, media, preferences, sharing, recovery, lock]
     env:
       SUITE: ${{ matrix.suite }}
     steps:

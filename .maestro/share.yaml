@@ -34,7 +34,7 @@ appId: dev.warrantly.app
 - inputText: "24"
 - hideKeyboard
 - tapOn: { id: "review-save" }
-- extendedWaitUntil: { visible: { id: "ticket-search" }, timeout: 30000 }
+- extendedWaitUntil: { visible: "Search warranties", timeout: 30000 }
 - scrollUntilVisible: { element: "Shared PDF item.*" }
 - tapOn: "Shared PDF item.*"
 - scrollUntilVisible: { element: "View: fixture-share.pdf" }

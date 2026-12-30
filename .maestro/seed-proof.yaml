@@ -8,5 +8,5 @@ appId: dev.warrantly.app
 - extendedWaitUntil: { visible: { id: "proof-attached" }, timeout: 60000 }
 - takeScreenshot: polish-attached-form
 - tapOn: { id: "save-ticket" }
-- extendedWaitUntil: { visible: { id: "ticket-search" }, timeout: 20000 }
+- extendedWaitUntil: { visible: "Search warranties", timeout: 20000 }
 - scrollUntilVisible: { element: "Review kettle.*", timeout: 20000 }

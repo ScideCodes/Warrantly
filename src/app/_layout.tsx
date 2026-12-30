@@ -115,11 +115,16 @@ export default function RootLayout() {
       <ThemeProvider value={navTheme}>
         <SharedFiles />
         <StatusBar style={dark ? 'light' : 'dark'} />
-        {/* Tablets and wide screens: screens keep a readable width, centred. */}
-        <Stack screenOptions={{ headerShown: false, contentStyle: { width: '100%', maxWidth: 720, alignSelf: 'center', backgroundColor: colors.bg } }}>
-          <Stack.Screen name="(tabs)" options={{ title: 'Warrantly' }} />
-        </Stack>
-        <UndoHost />
+        {/* Retain navigation state, but keep focus, taps and accessibility traversal on the lock screen. */}
+        <View style={{ flex: 1 }} collapsable={false}
+          pointerEvents={locked || covered ? 'none' : 'auto'}
+          accessibilityElementsHidden={locked || covered}
+          importantForAccessibility={locked || covered ? 'no-hide-descendants' : 'auto'}>
+          <Stack screenOptions={{ headerShown: false, contentStyle: { width: '100%', maxWidth: 720, alignSelf: 'center', backgroundColor: colors.bg } }}>
+            <Stack.Screen name="(tabs)" options={{ title: 'Warrantly' }} />
+          </Stack>
+          <UndoHost />
+        </View>
         {locked && <LockScreen onUnlock={unlock} />}
         <DialogHost />
         {covered && <View style={[StyleSheet.absoluteFill, { zIndex: 2000, elevation: 2000, backgroundColor: colors.bg }]} />}
